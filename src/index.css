@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans Thai", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  --color-paper: #f6f5f1;
+  --color-paper-deep: #efede6;
+  --color-line: #e4e1d8;
+  --color-line-strong: #d2cec3;
+
+  --color-ink-900: #1b1a17;
+  --color-ink-800: #2b2925;
+  --color-ink-700: #3f3c35;
+  --color-ink-600: #57534a;
+  --color-ink-500: #777268;
+  --color-ink-400: #9b9589;
+  --color-ink-300: #beb8ac;
+
+  --color-accent-50: #eef4f1;
+  --color-accent-100: #dcebe5;
+  --color-accent-200: #b9d6cb;
+  --color-accent-300: #8db9ac;
+  --color-accent-400: #5b9788;
+  --color-accent-500: #2f7363;
+  --color-accent-600: #1f5a4c;
+  --color-accent-700: #18463c;
+  --color-accent-800: #133830;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-paper text-ink-800 antialiased;
+    font-family: var(--font-sans);
+  }
+  h1,
+  h2,
+  h3 {
+    @apply text-ink-900;
+    letter-spacing: -0.015em;
+  }
+  ::selection {
+    @apply bg-accent-200 text-accent-800;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent-400;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent-600 px-3.5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-accent-700 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-white px-3.5 py-2 text-sm font-medium text-ink-700 transition-colors duration-150 hover:bg-paper-deep disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#a93226] px-3.5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#8f291f] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium text-ink-500 transition-colors duration-150 hover:bg-paper-deep hover:text-ink-800 disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .input {
+    @apply w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm text-ink-900 outline-none transition-colors placeholder:text-ink-400 focus:border-accent-500 focus:ring-2 focus:ring-accent-100 disabled:cursor-not-allowed disabled:bg-paper-deep disabled:text-ink-400;
+  }
+  .label {
+    @apply mb-1.5 block text-[13px] font-medium text-ink-700;
+  }
+  .field-error {
+    @apply mt-1.5 text-xs text-[#a93226];
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-white;
+  }
+  .section-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400;
+  }
+}
