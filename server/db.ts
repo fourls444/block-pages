@@ -157,12 +157,18 @@ async function seed() {
     }
 
     const now = new Date().toISOString();
+    // ห้ามใช้รหัสผ่านตัวอย่างจากเครื่องพัฒนาเมื่อเปิดระบบสาธารณะ
+    const demoHash = (key: string, local: string) => {
+      const password = process.env[key];
+      if (process.env.NODE_ENV === 'production' && !password) throw Error('Missing ' + key);
+      return hashPassword(password || local);
+    };
     const insertUser =
       'INSERT INTO users (username, email, password_hash, role, status, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id';
 
-    await client.query(insertUser, ['admin', 'admin@example.com', hashPassword('admin1234'), 'super_admin', 'active', now]);
-    await client.query(insertUser, ['user', 'user@example.com', hashPassword('user1234'), 'general_user', 'active', now]);
-    await client.query(insertUser, ['username', 'username@example.com', hashPassword('user0000'), 'general_user', 'active', now]);
+    await client.query(insertUser, ['admin', 'admin@example.com', demoHash('DEMO_ADMIN_PASSWORD', 'admin1234'), 'super_admin', 'active', now]);
+    await client.query(insertUser, ['user', 'user@example.com', demoHash('DEMO_EDITOR_PASSWORD', 'user1234'), 'general_user', 'active', now]);
+    await client.query(insertUser, ['username', 'username@example.com', demoHash('DEMO_VIEWER_PASSWORD', 'user0000'), 'general_user', 'active', now]);
 
     const admin = await client.query<{ id: number }>("SELECT id FROM users WHERE username = 'admin'");
 
@@ -171,12 +177,21 @@ async function seed() {
       ['ยินดีต้อนรับสู่ Block Pages', 'welcome', admin.rows[0].id, 1, 1, now, now],
     );
 
+    await client.query(
+      `INSERT INTO page_permissions(page_id, user_id, role)
+       SELECT $1, id, CASE WHEN username = 'user' THEN 'editor' ELSE 'viewer' END
+       FROM users WHERE username IN ('user','username')`,
+      [page.rows[0].id],
+    );
+
     const insertBlock =
       'INSERT INTO blocks (id, page_id, parent_id, type, content, position, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)';
 
     const demoBlocks: Array<{ type: string; content: Record<string, unknown>; children?: Array<{ type: string; content: Record<string, unknown> }> }> = [
       { type: 'heading1', content: { text: 'Block Pages' } },
       { type: 'paragraph', content: { text: 'ระบบจัดการเนื้อหาแบบ Block คล้าย Notion สร้างหน้าเอกสาร เพิ่มเนื้อหา ลากเรียงลำดับ แชร์ให้ทีมแก้ไข และเผยแพร่เป็นหน้าเว็บสาธารณะได้' } },
+      { type: 'image', content: { url: '/workspace.svg', caption: 'พื้นที่ทำงานของทีม' } },
+      { type: 'post', content: { author: 'admin', createdAt: now, text: 'ยินดีต้อนรับ ลองพิมพ์ / ในบรรทัดว่างเพื่อเลือกบล็อก' } },
       { type: 'heading2', content: { text: 'สิ่งที่ทำได้' } },
       {
         type: 'checklist',
