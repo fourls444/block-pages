@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -37,9 +38,9 @@ export default function Modal({
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/45 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/35 backdrop-blur-sm p-4"
       onMouseDown={(event) => {
         if (closable && event.target === event.currentTarget) onClose();
       }}
@@ -48,15 +49,15 @@ export default function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`w-full ${sizeClass[size]} overflow-hidden rounded-xl border border-line bg-white shadow-[0_16px_48px_-16px_rgba(27,26,23,0.35)]`}
+        className={`w-full ${sizeClass[size]} max-h-[92dvh] overflow-y-auto rounded-2xl border border-line bg-white shadow-[0_16px_48px_-16px_rgba(27,26,23,0.35)]`}
       >
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-          <h2 className="text-[15px] font-semibold">{title}</h2>
+          <h2 className="text-lg font-semibold">{title}</h2>
           {closable && (
             <button
               type="button"
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper-deep hover:text-ink-800"
+              className="icon-btn h-8 w-8"
               aria-label="ปิด"
             >
               <X size={17} />
@@ -70,6 +71,7 @@ export default function Modal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

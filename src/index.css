@@ -1,31 +1,39 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "IBM Plex Sans Thai", "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Noto Sans Thai", "Noto Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
 
-  --color-paper: #f6f5f1;
-  --color-paper-deep: #efede6;
-  --color-line: #e4e1d8;
-  --color-line-strong: #d2cec3;
+  --color-paper: #f7f8fc;
+  --color-paper-deep: #edeff7;
+  --color-line: #e4e6ef;
+  --color-line-strong: #cfd3e2;
 
-  --color-ink-900: #1b1a17;
-  --color-ink-800: #2b2925;
-  --color-ink-700: #3f3c35;
-  --color-ink-600: #57534a;
-  --color-ink-500: #777268;
-  --color-ink-400: #9b9589;
-  --color-ink-300: #beb8ac;
+  --color-ink-900: #191935;
+  --color-ink-800: #292c47;
+  --color-ink-700: #3d4147;
+  --color-ink-600: #52575e;
+  --color-ink-500: #58617b;
+  --color-ink-400: #69718b;
+  --color-ink-300: #b3b8bb;
 
-  --color-accent-50: #eef4f1;
-  --color-accent-100: #dcebe5;
-  --color-accent-200: #b9d6cb;
-  --color-accent-300: #8db9ac;
-  --color-accent-400: #5b9788;
-  --color-accent-500: #2f7363;
-  --color-accent-600: #1f5a4c;
-  --color-accent-700: #18463c;
-  --color-accent-800: #133830;
+  --color-accent-50: #f0efff;
+  --color-accent-100: #e4e1ff;
+  --color-accent-200: #c8c2ff;
+  --color-accent-300: #a39afd;
+  --color-accent-400: #8877fc;
+  --color-accent-500: #7060ef;
+  --color-accent-600: #5947d9;
+  --color-accent-700: #4936bc;
+  --color-accent-800: #332485;
+
+  --color-danger: #a83b2e;
+  --color-danger-strong: #872d23;
+  --color-danger-soft: #faf0ee;
+
+  --color-warn: #73551f;
+  --color-warn-soft: #f5eedd;
+  --color-warn-line: #c9a15a;
 }
 
 @layer base {
@@ -35,15 +43,16 @@
   body {
     @apply bg-paper text-ink-800 antialiased;
     font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.65;
   }
   h1,
   h2,
   h3 {
     @apply text-ink-900;
-    letter-spacing: -0.015em;
   }
   ::selection {
-    @apply bg-accent-200 text-accent-800;
+    @apply bg-accent-100 text-accent-800;
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-accent-400;
@@ -61,27 +70,80 @@
     @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-white px-3.5 py-2 text-sm font-medium text-ink-700 transition-colors duration-150 hover:bg-paper-deep disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#a93226] px-3.5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#8f291f] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-danger px-3.5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-danger-strong disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium text-ink-500 transition-colors duration-150 hover:bg-paper-deep hover:text-ink-800 disabled:cursor-not-allowed disabled:opacity-40;
   }
+  .btn-sm {
+    padding: 0.375rem 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+  .icon-btn {
+    @apply inline-flex shrink-0 items-center justify-center rounded-lg text-ink-400 transition-colors duration-150 hover:bg-paper-deep hover:text-ink-800 disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .icon-btn-danger {
+    @apply hover:bg-danger-soft hover:text-danger;
+  }
   .input {
     @apply w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm text-ink-900 outline-none transition-colors placeholder:text-ink-400 focus:border-accent-500 focus:ring-2 focus:ring-accent-100 disabled:cursor-not-allowed disabled:bg-paper-deep disabled:text-ink-400;
+  }
+  .input-sm {
+    padding: 0.375rem 0.625rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
   }
   .label {
     @apply mb-1.5 block text-[13px] font-medium text-ink-700;
   }
   .field-error {
-    @apply mt-1.5 text-xs text-[#a93226];
+    @apply mt-1.5 text-xs text-danger;
   }
   .badge {
-    @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium;
+    @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium;
+  }
+  .badge-accent {
+    @apply bg-accent-50 text-accent-700;
+  }
+  .badge-success {
+    @apply bg-emerald-50 text-emerald-800;
+  }
+  .badge-neutral {
+    @apply bg-paper-deep text-ink-600;
+  }
+  .badge-warn {
+    @apply bg-warn-soft text-warn;
+  }
+  .alert {
+    @apply block border-l-2 px-4 py-2.5 text-sm leading-6;
+  }
+  .alert-success {
+    @apply border-accent-500 bg-accent-50 text-accent-800;
+  }
+  .alert-error {
+    @apply border-danger bg-danger-soft text-danger-strong;
+  }
+  .alert-warn {
+    @apply border-warn-line bg-warn-soft text-warn;
   }
   .card {
     @apply rounded-xl border border-line bg-white;
   }
   .section-label {
-    @apply text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-400;
+    @apply text-[11px] font-semibold uppercase tracking-normal text-ink-400;
   }
+}
+
+@layer components {
+  button:not(:disabled), select { cursor: pointer; }
+  .card { box-shadow: 0 3px 12px #24244805; }
+  .btn-primary { box-shadow: 0 2px 4px #40329222; }
+  .input[aria-invalid="true"] { border-color: var(--color-danger); }
+  .auth-art {
+    background: radial-gradient(#6352c21a 1px, transparent 1.2px) 0 0/20px 20px, linear-gradient(135deg,#f5f4ff,#eceaff);
+  }
+  .auth-form .input, .auth-form .btn-primary { min-height: 48px; font-size: 16px; }
+  .auth-form .label { font-size: 14px; }
+  .auth-form .btn-primary { margin-top: 28px; }
 }

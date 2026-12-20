@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { FileQuestion, LayoutGrid, Loader2 } from 'lucide-react';
+import { FileQuestion, Loader2 } from 'lucide-react';
+import Brand from '../components/Brand';
 import BlockView from '../components/BlockView';
 import { getApiError, publicApi } from '../services/api';
 import type { PublicPageData } from '../types';
@@ -67,19 +68,16 @@ export default function PublicPage() {
   const nodes = buildTree(data.blocks);
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div className="min-h-screen bg-white">
       <header className="border-b border-line bg-white">
         <div className="mx-auto flex max-w-2xl items-center gap-2.5 px-4 py-3.5 sm:px-6">
-          <span className="flex h-7 w-7 items-center justify-center rounded-md bg-accent-700 text-white">
-            <LayoutGrid size={14} />
-          </span>
-          <span className="text-sm font-semibold tracking-tight text-ink-900">Block Pages</span>
-          <span className="ml-auto text-[11px] text-ink-400">เผยแพร่แล้ว</span>
+          <Brand />
+          <span className="ml-auto badge badge-success">เผยแพร่แล้ว</span>
         </div>
       </header>
 
       <article className="mx-auto max-w-2xl px-4 py-10 sm:px-6 sm:py-14">
-        <h1 className="mb-2 text-[32px] font-semibold leading-tight sm:text-[38px]">{data.page.title}</h1>
+        <h1 className="mb-2 wrap-anywhere text-[32px] font-semibold leading-tight sm:text-[38px]">{data.page.title}</h1>
         <p className="mb-8 border-b border-line pb-6 text-xs text-ink-400">
           เผยแพร่ล่าสุด {formatDateTime(data.page.updatedAt)}
         </p>

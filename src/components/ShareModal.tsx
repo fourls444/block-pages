@@ -80,7 +80,7 @@ export default function ShareModal({ open, pageId, pageTitle, ownerId, onClose }
       </p>
 
       {error && (
-        <div className="mb-4 border-l-2 border-[#a93226] bg-[#fbf1ef] px-3.5 py-2.5 text-sm text-[#8f291f]">
+        <div className="alert alert-error mb-4">
           {error}
         </div>
       )}
@@ -116,7 +116,7 @@ export default function ShareModal({ open, pageId, pageTitle, ownerId, onClose }
                           void changeShare(share.userId, event.target.value as 'editor' | 'viewer')
                         }
                         aria-label={`สิทธิ์ของ ${share.username}`}
-                        className="input !w-auto !py-1.5 text-xs"
+                        className="input input-sm w-auto"
                       >
                         <option value="editor">{roleLabel('editor')} — แก้ไขได้</option>
                         <option value="viewer">{roleLabel('viewer')} — อ่านอย่างเดียว</option>
@@ -125,7 +125,7 @@ export default function ShareModal({ open, pageId, pageTitle, ownerId, onClose }
                         type="button"
                         disabled={busy}
                         onClick={() => void changeShare(share.userId, 'remove')}
-                        className="rounded-lg p-1.5 text-ink-400 transition-colors hover:bg-[#fbf1ef] hover:text-[#a93226] disabled:opacity-50"
+                        className="icon-btn icon-btn-danger h-7 w-7"
                         title="ยกเลิกการแชร์"
                         aria-label={`ยกเลิกการแชร์ให้ ${share.username}`}
                       >

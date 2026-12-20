@@ -23,18 +23,8 @@ import { validatePageTitle } from '../utils/validation';
 
 const PAGE_SIZE = 8; // โหลดครั้งละ 8 รายการ แล้วโหลดเพิ่มเมื่อเลื่อนลง
 
-const iconButton =
-  'flex h-8 w-8 items-center justify-center rounded-lg text-ink-400 transition-colors hover:bg-paper-deep hover:text-ink-800';
-
 function roleBadgeClass(role: string | undefined): string {
-  switch (role) {
-    case 'owner':
-      return 'badge bg-accent-50 text-accent-700';
-    case 'editor':
-      return 'badge bg-[#eaf1f6] text-[#2c5673]';
-    default:
-      return 'badge bg-[#f6efe2] text-[#7a5a23]';
-  }
+  return role === 'owner' ? 'badge badge-accent' : 'badge badge-neutral';
 }
 
 export default function Dashboard() {
@@ -112,7 +102,7 @@ export default function Dashboard() {
         ...prev,
         ...res.items.filter((item) => !prev.some((existing) => existing.id === item.id)),
       ]);
-      setTotal(res.total);
+      setTotal(res.items.length ? res.total : items.length);
     } catch (err) {
       if (seq === requestSeq.current) setListError(getApiError(err).message);
     } finally {
@@ -124,7 +114,7 @@ export default function Dashboard() {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el) return;
+    if (!el || listError) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) void loadMore();
@@ -133,7 +123,7 @@ export default function Dashboard() {
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [loadMore]);
+  }, [loadMore, listError]);
 
   const handleCreate = async () => {
     const err = validatePageTitle(newTitle);
@@ -238,14 +228,13 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-7 sm:px-8 sm:py-10">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
+    <div className="mx-auto w-full max-w-5xl px-4 py-7 sm:px-8 sm:py-10">
+      <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="section-label">พื้นที่ทำงาน</p>
-          <h1 className="mt-1.5 text-2xl font-semibold">หน้าเอกสาร</h1>
+          <h1 className="text-3xl font-bold">หน้าเอกสาร</h1>
           <p className="mt-1 text-sm text-ink-500">
             {user?.role === 'super_admin'
-              ? 'คุณเห็นทุกหน้าในระบบ (Super Admin)'
+              ? 'เอกสารของผู้ใช้ทุกคนในระบบ'
               : 'หน้าของคุณและหน้าที่แชร์ให้คุณ'}
           </p>
         </div>
@@ -256,14 +245,14 @@ export default function Dashboard() {
             setNewTitle('');
             setCreateError(null);
           }}
-          className="btn-primary"
+          className="btn-primary min-h-11 px-5"
         >
           <Plus size={16} /> สร้างหน้าใหม่
         </button>
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="relative min-w-0 flex-1 sm:max-w-sm">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
           <input
             value={searchInput}
@@ -283,18 +272,18 @@ export default function Dashboard() {
             </button>
           )}
         </div>
-        <span className="text-xs text-ink-500">
-          ทั้งหมด {total} หน้า
+        <span className="text-sm text-ink-500" aria-live="polite">
+          {loading ? 'กำลังค้นหา…' : `${search ? 'พบ' : 'ทั้งหมด'} ${total} หน้า`}
         </span>
       </div>
 
       {notice && (
-        <div className="mb-4 border-l-2 border-accent-500 bg-accent-50 px-4 py-2.5 text-sm text-accent-800">
+        <div className="alert alert-success mb-4">
           {notice}
         </div>
       )}
       {actionError && (
-        <div role="alert" className="mb-4 border-l-2 border-[#a93226] bg-[#fbf1ef] px-4 py-2.5 text-sm text-[#8f291f]">
+        <div role="alert" className="alert alert-error mb-4">
           {actionError}
         </div>
       )}
@@ -306,7 +295,7 @@ export default function Dashboard() {
           ))}
         </div>
       ) : listError ? (
-        <div className="card p-8 text-center text-sm text-[#8f291f]">
+        <div className="card p-8 text-center text-sm text-danger-strong">
           <p>{listError}</p>
           <button type="button" className="btn-secondary mt-4" onClick={() => setReloadKey((key) => key + 1)}>
             ลองใหม่
@@ -325,52 +314,51 @@ export default function Dashboard() {
       ) : (
         <>
           <div className="card overflow-hidden">
+            <div className="hidden grid-cols-[1fr_8rem_12rem] border-b border-line bg-paper/50 px-5 py-3 text-xs font-medium text-ink-500 lg:grid">
+              <span>ชื่อเอกสาร</span>
+              <span>สถานะ</span>
+              <span className="text-right">จัดการ</span>
+            </div>
             <ul className="divide-y divide-line">
               {items.map((page) => {
                 const isOwner = page.role === 'owner';
                 return (
                   <li
                     key={page.id}
-                    className="flex flex-col gap-3 px-4 py-3.5 transition-colors hover:bg-paper/70 sm:flex-row sm:items-center sm:justify-between"
+                    className="grid grid-cols-1 min-[360px]:grid-cols-[1fr_auto] items-center gap-y-3 px-4 py-4 transition-colors hover:bg-accent-50/40 lg:grid-cols-[minmax(0,1fr)_8rem_12rem] lg:px-5"
                   >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Link
-                          to={`/pages/${page.id}`}
-                          className="truncate text-[15px] font-medium text-ink-900 hover:text-accent-700 hover:underline hover:underline-offset-2"
-                        >
-                          {page.title}
-                        </Link>
-                        <span className={roleBadgeClass(page.role)}>{roleLabel(page.role)}</span>
-                        {page.published ? (
-                          <span className="badge bg-accent-100 text-accent-800">
-                            <Globe size={11} /> เผยแพร่แล้ว
-                          </span>
-                        ) : (
-                          <span className="badge bg-paper-deep text-ink-500">ฉบับร่าง</span>
-                        )}
+                    <Link to={`/pages/${page.id}`} className="group min-[360px]:col-span-2 flex min-w-0 items-center gap-3 rounded-lg pr-3 lg:col-span-1">
+                      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent-50 text-accent-600 group-hover:bg-accent-100">
+                        <FileText size={21} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-semibold text-ink-900 group-hover:text-accent-700">{page.title}</span>
+                          <span className={roleBadgeClass(page.role)}>{roleLabel(page.role)}</span>
+                        </div>
+                        <p className="mt-1 truncate text-xs text-ink-500">
+                          แก้ไขล่าสุด {formatDateTime(page.updatedAt)}
+                          {user?.role === 'super_admin' && page.ownerName ? ` · ${page.ownerName}` : ''}
+                        </p>
                       </div>
-                      <p className="mt-1 truncate text-xs text-ink-500">
-                        แก้ไขล่าสุด {formatDateTime(page.updatedAt)}
-                        {user?.role === 'super_admin' && page.ownerName
-                          ? ` · เจ้าของ ${page.ownerName}`
-                          : ''}
-                        {page.published ? ` · /p/${page.slug}` : ''}
-                      </p>
+                    </Link>
+                    <div>
+                      {page.published ? (
+                        <a href={`/p/${page.slug}`} target="_blank" rel="noreferrer"
+                          className="badge badge-success px-2 py-1 hover:underline" title="เปิดหน้าสาธารณะในแท็บใหม่">
+                          <Globe size={13} /> เผยแพร่แล้ว <ExternalLink size={12} />
+                        </a>
+                      ) : (
+                        <span className="badge badge-neutral px-2 py-1">ฉบับร่าง</span>
+                      )}
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-1 sm:justify-end">
-                      <Link
-                        to={`/pages/${page.id}`}
-                        className="inline-flex h-8 items-center rounded-lg border border-line-strong bg-white px-3 text-xs font-medium text-ink-700 transition-colors hover:bg-paper-deep"
-                      >
-                        เปิด
-                      </Link>
+                    <div className="flex items-center justify-end gap-0.5">
+                      <Link to={`/pages/${page.id}`} className="btn-secondary btn-sm mr-1">เปิด</Link>
                       {isOwner && (
                         <button
                           type="button"
                           onClick={() => openRename(page)}
-                          className={iconButton}
+                          className="icon-btn h-8 w-8"
                           title="เปลี่ยนชื่อ"
                           aria-label={`เปลี่ยนชื่อ ${page.title}`}
                         >
@@ -381,7 +369,7 @@ export default function Dashboard() {
                         <button
                           type="button"
                           onClick={() => setShareTarget(page)}
-                          className={iconButton}
+                          className="icon-btn h-8 w-8"
                           title="แชร์"
                           aria-label={`แชร์ ${page.title}`}
                         >
@@ -393,7 +381,7 @@ export default function Dashboard() {
                           type="button"
                           onClick={() => void handleTogglePublish(page)}
                           disabled={busyId === page.id}
-                          className={iconButton}
+                          className="icon-btn h-8 w-8"
                           title={page.published ? 'เลิกเผยแพร่' : 'เผยแพร่'}
                           aria-label={page.published ? `เลิกเผยแพร่ ${page.title}` : `เผยแพร่ ${page.title}`}
                         >
@@ -406,18 +394,6 @@ export default function Dashboard() {
                           )}
                         </button>
                       )}
-                      {page.published && (
-                        <a
-                          href={`/p/${page.slug}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className={iconButton}
-                          title="เปิดหน้าสาธารณะในแท็บใหม่"
-                          aria-label={`เปิดหน้าสาธารณะของ ${page.title}`}
-                        >
-                          <ExternalLink size={15} />
-                        </a>
-                      )}
                       {isOwner && (
                         <button
                           type="button"
@@ -425,7 +401,7 @@ export default function Dashboard() {
                             setDeleteTarget(page);
                             setActionError(null);
                           }}
-                          className={`${iconButton} hover:bg-[#fbf1ef] hover:text-[#a93226]`}
+                          className="icon-btn icon-btn-danger h-8 w-8"
                           title="ลบ"
                           aria-label={`ลบ ${page.title}`}
                         >
