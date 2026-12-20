@@ -143,6 +143,34 @@ async function createSchema() {
   await pool.query('CREATE INDEX IF NOT EXISTS idx_blocks_page ON blocks (page_id);');
 }
 
+// อัปเดตเฉพาะชุดเดิมที่ยังใช้รหัสตั้งต้น ห้ามเปลี่ยนบัญชีที่ผู้ใช้แก้เอง
+async function migrateDemoUsers(client: pg.PoolClient) {
+  const demo = [
+    ['admin', 'admin1234', process.env.DEMO_ADMIN_PASSWORD],
+    ['user', 'user1234', process.env.DEMO_EDITOR_PASSWORD],
+    ['username', 'user0000', process.env.DEMO_VIEWER_PASSWORD],
+  ] as const;
+  const result = await client.query<DbUser>(
+    'SELECT * FROM users WHERE lower(email) = ANY($1::text[]) ORDER BY id FOR UPDATE',
+    [demo.flatMap(([name]) => [name + '@metro.test', name + '@example.com'])],
+  );
+  if (result.rows.length !== demo.length) return;
+  const changes = [];
+  for (const [name, original, password] of demo) {
+    const user = result.rows.find(row => row.username === name && row.email === name + '@metro.test');
+    if (!user || user.status !== 'active' || !password || password.length < 12 ||
+        user.role !== (name === 'admin' ? 'super_admin' : 'general_user') ||
+        !verifyPassword(original, user.password_hash)) return;
+    changes.push({ id: user.id, email: name + '@example.com', hash: hashPassword(password) });
+  }
+  for (const change of changes) {
+    await client.query('UPDATE users SET email=$1, password_hash=$2 WHERE id=$3',
+      [change.email, change.hash, change.id]);
+    await client.query('DELETE FROM sessions WHERE user_id=$1', [change.id]);
+  }
+  console.log('Migrated 3 legacy demo accounts');
+}
+
 /** สร้างบัญชีและหน้าตัวอย่างเมื่อฐานข้อมูลยังว่าง */
 async function seed() {
   const client = await pool.connect();
@@ -152,6 +180,7 @@ async function seed() {
     await client.query('SELECT pg_advisory_xact_lock(918273)');
     const count = await client.query<{ n: string }>('SELECT COUNT(*) AS n FROM users');
     if (Number(count.rows[0]?.n ?? 0) > 0) {
+      if (process.env.NODE_ENV === 'production') await migrateDemoUsers(client);
       await client.query('COMMIT');
       return;
     }
