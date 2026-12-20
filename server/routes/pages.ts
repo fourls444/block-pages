@@ -46,22 +46,20 @@ pagesRouter.get('/', async (req, res) => {
   const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? '8'), 10) || 8, 1), 50);
   const skip = Math.max(Number.parseInt(String(req.query.skip ?? '0'), 10) || 0, 0);
 
-  const result = await query<PageRow & { page_role: 'owner' | 'editor' | 'viewer' }>(
-    `SELECT p.*, u.username AS owner_name,
+  // กรองและแบ่งหน้าที่ฐานข้อมูล ไม่ต้องดึงทุกเอกสารเข้า Node.js
+  const result = await query<PageRow & { page_role: 'owner' | 'editor' | 'viewer'; total: number }>(
+    `SELECT p.*, u.username AS owner_name, count(*) OVER()::int AS total,
       CASE WHEN p.owner_id = $1 OR $2 = 'super_admin' THEN 'owner' ELSE pp.role END AS page_role
      FROM pages p
      JOIN users u ON u.id = p.owner_id
-     LEFT JOIN page_permissions pp ON pp.page_id = p.id AND pp.user_id = $3
-     WHERE p.owner_id = $4 OR $5 = 'super_admin' OR pp.user_id IS NOT NULL
-     ORDER BY p.updated_at DESC, p.id DESC`,
-    [user.id, user.role, user.id, user.id, user.role],
+     LEFT JOIN page_permissions pp ON pp.page_id = p.id AND pp.user_id = $1
+     WHERE (p.owner_id = $1 OR $2 = 'super_admin' OR pp.user_id IS NOT NULL)
+       AND strpos(lower(p.title), $3) > 0
+     ORDER BY p.updated_at DESC, p.id DESC LIMIT $4 OFFSET $5`,
+    [user.id, user.role, search, limit, skip],
   );
-
-  const rows = result.rows;
-  const filtered = search ? rows.filter((row) => row.title.toLowerCase().includes(search)) : rows;
-  const items = filtered.slice(skip, skip + limit).map((row) => pageMeta(row, row.page_role));
-
-  res.json({ items, total: filtered.length, skip, limit });
+  const items = result.rows.map(row => pageMeta(row, row.page_role));
+  res.json({ items, total: result.rows[0]?.total ?? 0, skip, limit });
 });
 
 // POST /api/pages — สร้างหน้าใหม่พร้อม Block ข้อความว่างหนึ่งรายการ

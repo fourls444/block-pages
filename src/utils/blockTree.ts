@@ -115,6 +115,7 @@ export function updateBlockInTree(
         changed = true;
         return { ...node, ...patch };
       }
+      if (!node.children.length) return node;
       const children = walk(node.children);
       if (children === node.children) return node;
       changed = true;
