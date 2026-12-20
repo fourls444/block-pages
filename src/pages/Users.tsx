@@ -9,11 +9,11 @@ import { formatDateTime, roleLabel, statusLabel } from '../utils/format';
 function statusBadgeClass(status: string | undefined): string {
   switch (status) {
     case 'active':
-      return 'badge bg-accent-50 text-accent-700';
+      return 'badge badge-accent';
     case 'pending':
-      return 'badge bg-[#f6efe2] text-[#7a5a23]';
+      return 'badge badge-warn';
     default:
-      return 'badge bg-paper-deep text-ink-500';
+      return 'badge badge-neutral';
   }
 }
 
@@ -51,6 +51,10 @@ export default function Users() {
   }, [notice]);
 
   const updateUser = async (user: User, payload: { status?: UserStatus; role?: UserRole }) => {
+    if (payload.role || payload.status === 'disabled') {
+      const action = payload.role ? 'เปลี่ยนสิทธิ์เป็น ' + roleLabel(payload.role) : 'ระงับบัญชี';
+      if (!window.confirm(action + ' สำหรับ ' + user.username + ' หรือไม่? บัญชีนี้จะต้องเข้าสู่ระบบใหม่')) return;
+    }
     setBusyId(user.id);
     setError(null);
     try {
@@ -84,11 +88,11 @@ export default function Users() {
   const pendingCount = users.filter((user) => user.status === 'pending').length;
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-7 sm:px-8 sm:py-10">
+    <div className="mx-auto w-full max-w-5xl px-4 py-7 sm:px-8 sm:py-10">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
         <div>
           <p className="section-label">ผู้ดูแลระบบ</p>
-          <h1 className="mt-1.5 text-2xl font-semibold">จัดการผู้ใช้</h1>
+          <h1 className="mt-1.5 text-3xl font-bold">จัดการผู้ใช้</h1>
           <p className="mt-1 text-sm text-ink-500">
             อนุมัติ ระงับ เปลี่ยนสิทธิ์ หรือลบผู้ใช้
           </p>
@@ -96,18 +100,18 @@ export default function Users() {
         <div className="flex items-center gap-3 text-xs text-ink-500">
           <span>ผู้ใช้ทั้งหมด {users.length}</span>
           {pendingCount > 0 && (
-            <span className="badge bg-[#f6efe2] px-2 py-1 text-[#7a5a23]">รออนุมัติ {pendingCount}</span>
+            <span className="badge badge-warn px-2 py-1">รออนุมัติ {pendingCount}</span>
           )}
         </div>
       </div>
 
       {notice && (
-        <div className="mb-4 border-l-2 border-accent-500 bg-accent-50 px-4 py-2.5 text-sm text-accent-800">
+        <div className="alert alert-success mb-4">
           {notice}
         </div>
       )}
       {error && (
-        <div role="alert" className="mb-4 border-l-2 border-[#a93226] bg-[#fbf1ef] px-4 py-2.5 text-sm text-[#8f291f]">
+        <div role="alert" className="alert alert-error mb-4">
           {error}
         </div>
       )}
@@ -128,15 +132,15 @@ export default function Users() {
                   className="flex flex-col gap-3 px-4 py-3.5 transition-colors hover:bg-paper/70 lg:flex-row lg:items-center lg:justify-between"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper-deep text-xs font-semibold text-ink-700">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-50 text-sm font-semibold text-accent-700">
                       {user.username.slice(0, 1).toUpperCase()}
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[15px] font-medium text-ink-900">{user.username}</span>
-                        {isSelf && <span className="badge bg-accent-50 text-accent-700">คุณ</span>}
+                        {isSelf && <span className="badge badge-accent">คุณ</span>}
                         <span className={statusBadgeClass(user.status)}>{statusLabel(user.status)}</span>
-                        <span className="badge bg-paper-deep text-ink-600">
+                        <span className="badge badge-neutral">
                           {user.role === 'super_admin' && <ShieldCheck size={11} />}
                           {roleLabel(user.role)}
                         </span>
@@ -154,7 +158,7 @@ export default function Users() {
                         type="button"
                         disabled={busy}
                         onClick={() => void updateUser(user, { status: 'active' })}
-                        className="btn-primary !px-2.5 !py-1.5 text-xs"
+                        className="btn-primary btn-sm"
                       >
                         {busy ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
                         อนุมัติ
@@ -165,7 +169,7 @@ export default function Users() {
                         type="button"
                         disabled={busy}
                         onClick={() => void updateUser(user, { status: 'disabled' })}
-                        className="btn-secondary !px-2.5 !py-1.5 text-xs"
+                        className="btn-secondary btn-sm"
                       >
                         {busy ? <Loader2 size={14} className="animate-spin" /> : <UserX size={14} />}
                         ระงับ
@@ -176,7 +180,7 @@ export default function Users() {
                         type="button"
                         disabled={busy}
                         onClick={() => void updateUser(user, { status: 'active' })}
-                        className="btn-secondary !px-2.5 !py-1.5 text-xs"
+                        className="btn-secondary btn-sm"
                       >
                         {busy ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
                         เปิดใช้อีกครั้ง
@@ -190,7 +194,7 @@ export default function Users() {
                       onChange={(event) =>
                         void updateUser(user, { role: event.target.value as UserRole })
                       }
-                      className="input !w-auto !py-1.5 text-xs"
+                      className="input input-sm w-auto"
                     >
                       <option value="general_user">General User</option>
                       <option value="super_admin">Super Admin</option>
@@ -201,7 +205,7 @@ export default function Users() {
                         type="button"
                         disabled={busy}
                         onClick={() => setDeleteTarget(user)}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-400 transition-colors hover:bg-[#fbf1ef] hover:text-[#a93226]"
+                        className="icon-btn icon-btn-danger h-8 w-8"
                         title="ลบผู้ใช้"
                         aria-label={`ลบผู้ใช้ ${user.username}`}
                       >
