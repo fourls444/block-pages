@@ -8,7 +8,7 @@ export interface RegisterForm {
 export function validateRegister(form: RegisterForm): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!/^[A-Za-z0-9_.-]{4,20}$/.test(form.username.trim())) {
-    errors.username = 'ชื่อผู้ใช้: 4–20 ตัว a-z A-Z 0-9 . _ -';
+    errors.username = 'ใช้ตัวอักษรอังกฤษ ตัวเลข หรือ . _ - รวม 4–20 ตัว';
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
     errors.email = 'รูปแบบอีเมลไม่ถูกต้อง';
@@ -19,9 +19,9 @@ export function validateRegister(form: RegisterForm): Record<string, string> {
   return errors;
 }
 
-export function validateLogin(identifier: string, password: string): Record<string, string> {
+export function validateLogin(email: string, password: string): Record<string, string> {
   const errors: Record<string, string> = {};
-  if (!identifier.trim()) errors.identifier = 'กรุณากรอกชื่อผู้ใช้หรืออีเมล';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = 'กรุณากรอกอีเมลให้ถูกต้อง';
   if (!password) errors.password = 'กรุณากรอกรหัสผ่าน';
   return errors;
 }

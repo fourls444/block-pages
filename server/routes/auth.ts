@@ -20,7 +20,7 @@ authRouter.post('/register', async (req, res) => {
 
   const fieldErrors: Record<string, string> = {};
   if (!/^[A-Za-z0-9_.-]{4,20}$/.test(username)) {
-    fieldErrors.username = 'ชื่อผู้ใช้ต้องยาว 4–20 ตัว ใช้ได้เฉพาะ a-z A-Z 0-9 . _ -';
+    fieldErrors.username = 'ใช้ตัวอักษรอังกฤษ ตัวเลข หรือ . _ - รวม 4–20 ตัว';
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     fieldErrors.email = 'รูปแบบอีเมลไม่ถูกต้อง';
@@ -47,17 +47,17 @@ authRouter.post('/register', async (req, res) => {
     [username, email, hashPassword(password), 'general_user', 'pending', new Date().toISOString()],
   );
 
-  res.status(201).json({ message: 'สมัครสมาชิกสำเร็จ กรุณารอผู้ดูแลระบบอนุมัติก่อนเข้าใช้งาน' });
+  res.status(201).json({ message: 'รอผู้ดูแลอนุมัติบัญชีก่อนเข้าสู่ระบบ' });
 });
 
-// POST /api/auth/login — เข้าสู่ระบบด้วยชื่อผู้ใช้หรืออีเมล
+// POST /api/auth/login — เข้าสู่ระบบด้วยอีเมล
 authRouter.post('/login', async (req, res) => {
   const body = req.body ?? {};
-  const identifier = String(body.identifier ?? '').trim();
+  const email = String(body.email ?? '').trim();
   const password = String(body.password ?? '');
 
   const fieldErrors: Record<string, string> = {};
-  if (!identifier) fieldErrors.identifier = 'กรุณากรอกชื่อผู้ใช้หรืออีเมล';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fieldErrors.email = 'กรุณากรอกอีเมลให้ถูกต้อง';
   if (!password) fieldErrors.password = 'กรุณากรอกรหัสผ่าน';
   if (Object.keys(fieldErrors).length > 0) {
     res.status(400).json({ error: 'ข้อมูลไม่ถูกต้อง', fieldErrors });
@@ -65,17 +65,17 @@ authRouter.post('/login', async (req, res) => {
   }
 
   const result = await query<DbUser>(
-    'SELECT * FROM users WHERE lower(username) = lower($1) OR lower(email) = lower($1)',
-    [identifier],
+    'SELECT * FROM users WHERE lower(email) = lower($1)',
+    [email],
   );
   const row = result.rows[0];
 
   if (!row || !verifyPassword(password, row.password_hash)) {
-    res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+    res.status(401).json({ error: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' });
     return;
   }
   if (row.status === 'pending') {
-    res.status(403).json({ error: 'บัญชียังไม่ได้รับการอนุมัติจากผู้ดูแลระบบ' });
+    res.status(403).json({ error: 'บัญชียังรอการอนุมัติ' });
     return;
   }
   if (row.status === 'disabled') {

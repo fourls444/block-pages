@@ -1,3 +1,4 @@
+import PasswordInput from '../components/PasswordInput';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Loader2, LogIn } from 'lucide-react';
@@ -14,7 +15,7 @@ export default function Login() {
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from || '/pages';
 
-  const [identifier, setIdentifier] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -24,14 +25,14 @@ export default function Login() {
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const errors = validateLogin(identifier, password);
+    const errors = validateLogin(email, password);
     setFieldErrors(errors);
     setError(null);
     if (Object.keys(errors).length > 0) return;
 
     setSubmitting(true);
     try {
-      await login(identifier, password);
+      await login(email, password);
       navigate(from, { replace: true });
     } catch (err) {
       const info = getApiError(err);
@@ -43,46 +44,42 @@ export default function Login() {
   };
 
   return (
-    <AuthShell title="เข้าสู่ระบบ" subtitle="จัดการเอกสารของคุณต่อจากเดิม">
-      <form onSubmit={(event) => void onSubmit(event)} className="card p-6" noValidate>
+    <AuthShell title="เข้าสู่ระบบ" subtitle="เข้าสู่พื้นที่ทำงานของคุณ">
+      <form onSubmit={(event) => void onSubmit(event)} noValidate>
         {error && (
-          <div
-            role="alert"
-            className="mb-5 border-l-2 border-[#a93226] bg-[#fbf1ef] px-3 py-2.5 text-sm text-[#8f291f]"
-          >
+          <div role="alert" className="alert alert-error mb-5">
             {error}
           </div>
         )}
 
-        <div className="space-y-4">
+        <div className="space-y-5">
           <div>
-            <label htmlFor="identifier" className="label">
-              ชื่อผู้ใช้หรืออีเมล
+            <label htmlFor="email" className="label">
+              อีเมล
             </label>
             <input
-              id="identifier"
-              value={identifier}
-              onChange={(event) => setIdentifier(event.target.value)}
+              id="email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
               className="input"
-              placeholder="admin หรือ admin@metro.test"
+              placeholder="name@example.com"
               autoComplete="username"
               autoFocus
-              aria-invalid={!!fieldErrors.identifier}
+              aria-invalid={!!fieldErrors.email}
             />
-            {fieldErrors.identifier && <p className="field-error">{fieldErrors.identifier}</p>}
+            {fieldErrors.email && <p className="field-error">{fieldErrors.email}</p>}
           </div>
 
           <div>
             <label htmlFor="password" className="label">
               รหัสผ่าน
             </label>
-            <input
+            <PasswordInput
               id="password"
-              type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              className="input"
-              placeholder="รหัสผ่าน"
+              placeholder="กรอกรหัสผ่าน"
               autoComplete="current-password"
               aria-invalid={!!fieldErrors.password}
             />
@@ -102,10 +99,6 @@ export default function Login() {
           </Link>
         </p>
       </form>
-
-      <p className="mt-5 text-center font-mono text-[11px] text-ink-400">
-        บัญชีทดสอบ: admin / admin1234 · user / user1234
-      </p>
     </AuthShell>
   );
 }

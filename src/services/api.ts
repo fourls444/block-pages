@@ -49,8 +49,8 @@ export function getApiError(error: unknown): ApiErrorInfo {
 
 export const authApi = {
   me: async (): Promise<User> => (await api.get<{ user: User }>('/auth/me')).data.user,
-  login: async (identifier: string, password: string): Promise<User> =>
-    (await api.post<{ user: User }>('/auth/login', { identifier, password })).data.user,
+  login: async (email: string, password: string): Promise<User> =>
+    (await api.post<{ user: User }>('/auth/login', { email, password })).data.user,
   register: async (payload: { username: string; email: string; password: string }): Promise<string> =>
     (await api.post<{ message: string }>('/auth/register', payload)).data.message,
   logout: async (): Promise<void> => {

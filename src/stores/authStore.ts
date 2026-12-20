@@ -6,7 +6,7 @@ interface AuthState {
   user: User | null;
   ready: boolean;
   bootstrap: () => Promise<void>;
-  login: (identifier: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
   register: (payload: { username: string; email: string; password: string }) => Promise<string>;
   logout: () => Promise<void>;
   setUser: (user: User | null) => void;
@@ -26,8 +26,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  login: async (identifier, password) => {
-    const user = await authApi.login(identifier, password);
+  login: async (email, password) => {
+    const user = await authApi.login(email, password);
     set({ user });
   },
 

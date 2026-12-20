@@ -7,6 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "dev:local": "node server/local.mjs && npm run dev",
     "dev": "concurrently -k -n api,web -c yellow,cyan \"tsx watch server/index.ts\" \"vite\"",
     "dev:api": "tsx watch server/index.ts",
     "dev:web": "vite",

@@ -1,3 +1,4 @@
+import PasswordInput from '../components/PasswordInput';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { CheckCircle2, Loader2, UserPlus } from 'lucide-react';
@@ -42,7 +43,7 @@ export default function Register() {
   };
 
   return (
-    <AuthShell title="สมัครสมาชิก" subtitle="สร้างบัญชี แล้วรอผู้ดูแลอนุมัติ">
+    <AuthShell title="สมัครสมาชิก" subtitle="กรอกข้อมูลเพื่อสร้างบัญชี">
       {success ? (
         <div className="card p-7 text-center">
           <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-accent-50 text-accent-600 ring-1 ring-inset ring-accent-200">
@@ -55,17 +56,14 @@ export default function Register() {
           </Link>
         </div>
       ) : (
-        <form onSubmit={(event) => void onSubmit(event)} className="card p-6" noValidate>
+        <form onSubmit={(event) => void onSubmit(event)} noValidate>
           {error && (
-            <div
-              role="alert"
-              className="mb-5 border-l-2 border-[#a93226] bg-[#fbf1ef] px-3 py-2.5 text-sm text-[#8f291f]"
-            >
+            <div role="alert" className="alert alert-error mb-5">
               {error}
             </div>
           )}
 
-          <div className="space-y-4">
+          <div className="space-y-5">
             <div>
               <label htmlFor="username" className="label">
                 ชื่อผู้ใช้
@@ -75,7 +73,7 @@ export default function Register() {
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
                 className="input"
-                placeholder="4–20 ตัว a-z 0-9 . _ -"
+                placeholder="เช่น somchai_01"
                 autoComplete="username"
                 autoFocus
                 aria-invalid={!!fieldErrors.username}
@@ -83,7 +81,7 @@ export default function Register() {
               {fieldErrors.username ? (
                 <p className="field-error">{fieldErrors.username}</p>
               ) : (
-                <p className="mt-1.5 text-xs text-ink-400">4–20 ตัวอักษร: a-z A-Z 0-9 . _ -</p>
+                <p className="mt-1.5 text-xs text-ink-400">4–20 ตัว ใช้อักษรอังกฤษ ตัวเลข หรือ . _ -</p>
               )}
             </div>
 
@@ -108,13 +106,11 @@ export default function Register() {
               <label htmlFor="password" className="label">
                 รหัสผ่าน
               </label>
-              <input
+              <PasswordInput
                 id="password"
-                type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="input"
-                placeholder="อย่างน้อย 8 ตัวอักษร"
+                placeholder="ตั้งรหัสผ่าน"
                 autoComplete="new-password"
                 aria-invalid={!!fieldErrors.password}
               />
