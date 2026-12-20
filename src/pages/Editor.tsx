@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  closestCenter,
+  pointerWithin,
   DndContext,
   PointerSensor,
   useSensor,
@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   Check,
   ExternalLink,
+  FileText,
   Globe,
   GlobeLock,
   Loader2,
@@ -20,7 +21,8 @@ import {
   Share2,
   X,
 } from 'lucide-react';
-import { BlockList } from '../components/BlockItem';
+import { BlockPicker } from '../components/BlockMenu';
+import { BlockList, DropArea } from '../components/BlockItem';
 import BlockView from '../components/BlockView';
 import Modal from '../components/Modal';
 import ShareModal from '../components/ShareModal';
@@ -29,13 +31,18 @@ import { useEditorStore } from '../stores/editorStore';
 
 const UNDO_TIMEOUT_MS = 10000;
 
+// แยกการติดตามเนื้อหาออกจากแถบเครื่องมือและ DndContext ขณะพิมพ์
+function DocumentBlocks({ readOnly = false }: { readOnly?: boolean }) {
+  const nodes = useEditorStore(state => state.nodes);
+  return readOnly ? <BlockView nodes={nodes} /> : <BlockList nodes={nodes} />;
+}
+
 export default function Editor() {
   const { id } = useParams();
   const pageId = Number(id);
   const navigate = useNavigate();
 
   const page = useEditorStore((state) => state.page);
-  const nodes = useEditorStore((state) => state.nodes);
   const loading = useEditorStore((state) => state.loading);
   const loadError = useEditorStore((state) => state.loadError);
   const saveState = useEditorStore((state) => state.saveState);
@@ -46,7 +53,7 @@ export default function Editor() {
   const load = useEditorStore((state) => state.load);
   const setTitle = useEditorStore((state) => state.setTitle);
   const addBlock = useEditorStore((state) => state.addBlock);
-  const moveBefore = useEditorStore((state) => state.moveBefore);
+  const move = useEditorStore((state) => state.move);
   const undoDelete = useEditorStore((state) => state.undoDelete);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
@@ -55,6 +62,7 @@ export default function Editor() {
   const resolveConflictReload = useEditorStore((state) => state.resolveConflictReload);
   const resolveConflictOverwrite = useEditorStore((state) => state.resolveConflictOverwrite);
 
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -64,7 +72,7 @@ export default function Editor() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      if (readOnly || shareOpen || conflict) return;
+      if (readOnly || shareOpen || conflict || pickerOpen || event.target instanceof HTMLInputElement) return;
       const key = event.key.toLowerCase();
       if (key === 'z') {
         event.preventDefault();
@@ -77,7 +85,7 @@ export default function Editor() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [conflict, readOnly, redo, shareOpen, undo]);
+  }, [conflict, pickerOpen, readOnly, redo, shareOpen, undo]);
 
   useEffect(() => {
     if (Number.isInteger(pageId) && pageId > 0) void load(pageId);
@@ -116,7 +124,11 @@ export default function Editor() {
   const onDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     if (over && String(active.id) !== String(over.id)) {
-      moveBefore(String(active.id), String(over.id));
+      const placement = over.data.current?.placement ??
+        ((active.rect.current.translated?.top ?? 0) > over.rect.top ? 'after' : 'before');
+      if (!move(String(active.id), over.data.current?.parentId ?? String(over.id), placement)) {
+        setNotice('ย้ายไม่ได้ กรุณาวางนอกบล็อกลูกของตัวเองและซ้อนไม่เกิน 3 ชั้น');
+      }
     }
   };
 
@@ -153,7 +165,7 @@ export default function Editor() {
     return (
       <div className="flex min-h-screen items-center justify-center px-4">
         <div className="card w-full max-w-md p-8 text-center">
-          <AlertTriangle className="mx-auto mb-3 text-[#a93226]" size={30} />
+          <AlertTriangle className="mx-auto mb-3 text-danger" size={30} />
           <h1 className="text-lg font-semibold">เปิดหน้าเอกสารไม่ได้</h1>
           <p className="mt-2 text-sm text-ink-600">{loadError || 'ไม่พบหน้าเอกสารนี้'}</p>
           <div className="mt-5 flex justify-center gap-2">
@@ -174,12 +186,15 @@ export default function Editor() {
 
   return (
     <div className="min-h-screen bg-paper">
-      <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2 px-3 py-2 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-3 py-3 sm:px-6">
           <button
             type="button"
-            onClick={() => navigate('/pages')}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper-deep hover:text-ink-900"
+            onClick={async () => {
+              await saveNow();
+              if (!useEditorStore.getState().dirty) navigate('/pages');
+            }}
+            className="icon-btn h-8 w-8"
             title="กลับไปหน้ารายการ"
             aria-label="กลับไปหน้ารายการ"
           >
@@ -187,16 +202,8 @@ export default function Editor() {
           </button>
 
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span className="hidden text-xs text-ink-400 sm:inline">หน้าเอกสาร</span>
-            <span className="hidden text-ink-300 sm:inline">/</span>
-            <input
-              value={page.title}
-              onChange={(event) => setTitle(event.target.value)}
-              disabled={readOnly}
-              placeholder="ชื่อหน้าเอกสาร"
-              aria-label="ชื่อหน้าเอกสาร"
-              className="min-w-0 flex-1 truncate rounded-lg bg-transparent px-1.5 py-1 text-[15px] font-semibold text-ink-900 outline-none transition-colors hover:bg-paper-deep focus:bg-paper-deep disabled:opacity-70"
-            />
+            <span className="hidden text-sm text-ink-500 sm:inline">เอกสาร /</span>
+            <span className="truncate text-sm font-medium">{page.title || 'ไม่มีชื่อ'}</span>
           </div>
 
           <div className="flex items-center gap-2 text-xs" aria-live="polite">
@@ -211,12 +218,12 @@ export default function Editor() {
               </span>
             )}
             {saveState === 'error' && (
-              <span className="flex items-center gap-1.5 text-[#a93226]">
+              <span className="flex items-center gap-1.5 text-danger">
                 <AlertTriangle size={12} /> บันทึกไม่สำเร็จ
               </span>
             )}
             {readOnly && (
-              <span className="badge bg-[#f6efe2] px-2 py-1 text-[#7a5a23]">อ่านอย่างเดียว</span>
+              <span className="badge badge-warn px-2 py-1">อ่านอย่างเดียว</span>
             )}
           </div>
 
@@ -225,8 +232,9 @@ export default function Editor() {
               <button
                 type="button"
                 onClick={() => void handleTogglePublish()}
+                aria-label={page.published ? 'เลิกเผยแพร่' : 'เผยแพร่'}
                 disabled={publishing}
-                className={page.published ? 'btn-secondary !px-3 !py-1.5 text-xs' : 'btn-primary !px-3 !py-1.5 text-xs'}
+                className={page.published ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'}
               >
                 {publishing ? (
                   <Loader2 size={14} className="animate-spin" />
@@ -239,8 +247,9 @@ export default function Editor() {
               </button>
               <button
                 type="button"
+                aria-label="แชร์"
                 onClick={() => setShareOpen(true)}
-                className="btn-secondary !px-3 !py-1.5 text-xs"
+                className="btn-secondary btn-sm"
               >
                 <Share2 size={14} /> <span className="hidden sm:inline">แชร์</span>
               </button>
@@ -251,7 +260,7 @@ export default function Editor() {
 
       {notice && (
         <div className="mx-auto mt-3 max-w-3xl px-4">
-          <div className="flex flex-wrap items-center gap-2 border-l-2 border-accent-500 bg-accent-50 px-4 py-2.5 text-sm text-accent-800">
+          <div className="alert alert-success flex flex-wrap items-center gap-2">
             {notice}
             {page.published && notice.includes('/p/') && (
               <a
@@ -271,39 +280,62 @@ export default function Editor() {
         <div className="mx-auto mt-3 max-w-3xl px-4">
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-[#a93226] bg-[#fbf1ef] px-4 py-2.5 text-sm text-[#8f291f]"
+            className="alert alert-error flex flex-wrap items-center justify-between gap-3"
           >
             <span>บันทึกไม่สำเร็จ: {saveError} — ข้อความยังอยู่ครบ</span>
-            <button type="button" className="btn-secondary !py-1.5 text-xs" onClick={() => void saveNow()}>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void saveNow()}>
               ลองใหม่
             </button>
           </div>
         </div>
       )}
 
-      <main className="mx-auto max-w-3xl px-3 pt-6 pb-40 sm:px-6 sm:pt-8">
-        <div className="rounded-xl border border-line bg-white px-4 py-7 sm:px-10 sm:py-10">
+      <main className="mx-auto max-w-4xl pb-32 sm:px-6 sm:pt-8">
+        <div className="min-h-[78vh] bg-white px-2 py-7 sm:rounded-2xl sm:border sm:border-line sm:px-10 sm:py-12 sm:shadow-sm">
+          <div className="mx-9 mb-6 border-b border-line pb-5 sm:mx-10">
+            <div className="mb-4 flex items-center gap-2 text-sm text-ink-500">
+              <FileText className="text-accent-600" size={19} />
+              {page.published ? 'เผยแพร่แล้ว' : 'ฉบับร่าง'}
+            </div>
+            {readOnly ? (
+              <h1 className="wrap-anywhere text-3xl font-bold">{page.title}</h1>
+            ) : (
+              <input
+                title={page.title}
+                value={page.title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="ชื่อหน้าเอกสาร"
+                aria-label="ชื่อหน้าเอกสาร"
+                className="w-full rounded text-2xl font-bold text-ink-900 outline-none focus:bg-paper sm:text-3xl"
+              />
+            )}
+          </div>
           {readOnly ? (
-            <BlockView nodes={nodes} />
+            <DocumentBlocks readOnly />
           ) : (
-            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-              <BlockList nodes={nodes} />
+            <DndContext sensors={sensors} collisionDetection={(args) => {
+              // เมื่อพื้นที่ซ้อนกันให้เลือกช่องวางที่เล็กที่สุดก่อนบล็อกแม่
+              const hits = pointerWithin(args);
+              const height = (id: string | number) => args.droppableRects.get(id)?.height ?? Infinity;
+              const zones = hits.filter(hit => hit.data?.droppableContainer.data.current?.placement);
+              return zones.length ? zones : hits.sort((a, b) => height(a.id) - height(b.id));
+            }} onDragEnd={onDragEnd}>
+              <DocumentBlocks />
+              <DropArea />
             </DndContext>
           )}
 
           {!readOnly && (
             <button
               type="button"
-              onClick={() => addBlock(null, 'paragraph')}
-              className="mt-6 flex w-full items-center gap-2 rounded-lg border border-dashed border-line-strong px-3 py-2.5 text-sm text-ink-400 transition-colors hover:border-accent-400 hover:text-accent-700"
+              onClick={() => setPickerOpen(true)}
+              className="btn-ghost mt-5 ml-5 text-accent-700 sm:ml-7"
             >
-              <Plus size={16} /> เพิ่ม Block
+              <Plus size={16} /> เพิ่มบล็อก
             </button>
           )}
-          {readOnly && (
-            <p className="mt-8 border-l-2 border-[#c9a15a] bg-[#f9f3e7] px-4 py-3 text-sm leading-6 text-[#7a5a23]">
-              คุณเป็น Viewer อ่านได้อย่างเดียว แก้ไขหรือลบ Block ไม่ได้
-            </p>
+          {!readOnly && pickerOpen && (
+            <BlockPicker onPick={(type) => addBlock(null, type)} onClose={() => setPickerOpen(false)} />
           )}
         </div>
       </main>
@@ -361,9 +393,15 @@ export default function Editor() {
             <p>เวอร์ชันล่าสุดบนเซิร์ฟเวอร์: {conflict?.version}</p>
             <p>ชื่อหน้าล่าสุด: {conflict?.title || '(ไม่มีชื่อ)'}</p>
           </div>
+          {conflict?.block && (
+            <div className="max-h-36 overflow-auto rounded-lg bg-accent-50 p-3 wrap-anywhere">
+              <strong>ข้อมูลล่าสุดของบล็อกนี้</strong>
+              <p className="whitespace-pre-wrap">{conflict.block.content.text ?? conflict.block.content.caption ?? conflict.block.type}</p>
+            </div>
+          )}
           <p className="leading-6">
             เลือก <span className="font-medium text-ink-900">โหลดฉบับล่าสุด</span> เพื่อใช้ข้อมูลจากเซิร์ฟเวอร์
-            หรือ <span className="font-medium text-ink-900">บันทึกของฉันทับ</span> เพื่อเก็บข้อความของคุณ
+            หรือ <span className="font-medium text-ink-900">บันทึกของฉันทับ</span> {conflict?.block ? 'เพื่อแทนที่เฉพาะบล็อกนี้' : 'เพื่อแทนที่เนื้อหาทั้งหน้าด้วยฉบับของคุณ'}
           </p>
         </div>
       </Modal>

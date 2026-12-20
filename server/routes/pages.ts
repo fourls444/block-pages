@@ -174,15 +174,21 @@ pagesRouter.patch('/:id', async (req, res) => {
       const nextSlug = newSlug ?? current.slug;
       const nextPublished = newPublished ?? current.published;
       const nextVersion = current.version + 1;
+      const valid = await saveBlocks(client, page.id, normalized.blocks, now, req.user!.username, nextVersion);
+      if (!valid) return { status: 'invalid' as const };
 
       await client.query(
         'UPDATE pages SET title = $1, slug = $2, published = $3, version = $4, updated_at = $5 WHERE id = $6',
         [nextTitle, nextSlug, nextPublished, nextVersion, now, page.id],
       );
-      await saveBlocks(client, page.id, normalized.blocks, now);
-      return { status: 'ok' as const };
+      const updated = await client.query<PageRow>('SELECT * FROM pages WHERE id=$1', [page.id]);
+      return { status: 'ok' as const, page: updated.rows[0], blocks: await loadBlocks(page.id, client) };
     });
 
+    if (result.status === 'invalid') {
+      res.status(400).json({ error: 'เพิ่มบล็อกลูกได้เฉพาะใน Toggle' });
+      return;
+    }
     if (result.status === 'missing') {
       res.status(404).json({ error: 'ไม่พบหน้าเอกสารนี้' });
       return;
@@ -200,12 +206,7 @@ pagesRouter.patch('/:id', async (req, res) => {
       return;
     }
 
-    const updated = await loadPageWithOwner(page.id);
-    res.json({
-      page: pageMeta(updated, role),
-      blocks: await loadBlocks(page.id),
-      shares: isOwner ? await loadShares(page.id) : [],
-    });
+    res.json({ page: pageMeta({ ...result.page, owner_name: page.owner_name }, role), blocks: result.blocks });
     return;
   }
 
@@ -216,7 +217,7 @@ pagesRouter.patch('/:id', async (req, res) => {
   }
   await query(
     `UPDATE pages SET title = COALESCE($1, title), slug = COALESCE($2, slug),
-       published = COALESCE($3, published), updated_at = $4 WHERE id = $5`,
+       published = COALESCE($3, published), version = version + CASE WHEN $1::text IS NULL THEN 0 ELSE 1 END, updated_at = $4 WHERE id = $5`,
     [newTitle ?? null, newSlug ?? null, newPublished ?? null, now, page.id],
   );
 

@@ -1,3 +1,4 @@
+import { validDepth } from '../utils/depth';
 import { create } from 'zustand';
 import { getApiError, pagesApi } from '../services/api';
 import type { Block, BlockContent, BlockNode, BlockType, PageMeta, Share } from '../types';
@@ -11,7 +12,7 @@ import {
   insertAfter,
   insertNodeAt,
   locateNode,
-  moveBlockBefore,
+  moveBlock,
   outdentBlock,
   removeNode,
   updateBlockInTree,
@@ -20,6 +21,7 @@ import {
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 export interface ConflictInfo {
+  block?: Block;
   message: string;
   version: number;
   title: string;
@@ -61,7 +63,8 @@ interface EditorState {
   setBlockType: (id: string, type: BlockType) => void;
   indent: (id: string) => void;
   outdent: (id: string) => void;
-  moveBefore: (activeId: string, overId: string) => void;
+  move: (activeId: string, target: string, placement: Parameters<typeof moveBlock>[3]) => boolean;
+  addChild: (parentId: string, type: BlockType) => void;
   deleteBlock: (id: string) => void;
   undoDelete: () => void;
   undo: () => void;
@@ -79,6 +82,13 @@ interface EditorState {
 export const useEditorStore = create<EditorState>((set, get) => {
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let saving = false;
+  let generation = 0;
+  let savedTitle = '';
+  let baseline = new Map<string, Block>();
+  const remember = (title: string, blocks: Block[]) => {
+    savedTitle = title;
+    baseline = new Map(blocks.map(block => [block.id, block]));
+  };
 
   // ประวัติการแก้ไข Block สำหรับ Undo/Redo ด้วยคีย์บอร์ด
   let past: BlockNode[][] = [];
@@ -122,12 +132,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }, SAVE_DEBOUNCE_MS);
   };
 
-  /** ส่งข้อมูลทั้งหน้าไปบันทึกพร้อม version ปัจจุบัน ถ้า version ไม่ตรง server จะตอบ 409 */
+  // ข้อความบล็อกเดียวใช้ version ของบล็อก ส่วนการเปลี่ยนโครงสร้างบันทึกพร้อมกันทั้งหน้า
   const runSave = async () => {
     const state = get();
     if (!state.page || state.conflict || saving || !state.dirty) return;
 
     saving = true;
+    const session = generation;
     const revAtStart = state.revision;
     const pageId = state.page.id;
     const payload = {
@@ -139,21 +150,46 @@ export const useEditorStore = create<EditorState>((set, get) => {
     set({ saveState: 'saving', saveError: null });
 
     try {
-      const res = await pagesApi.update(pageId, payload);
+      const changed = payload.blocks.filter(b => {
+        const old = baseline.get(b.id);
+        return !old || old.type !== b.type || old.parentId !== b.parentId || old.position !== b.position ||
+          (old.content !== b.content && JSON.stringify(old.content) !== JSON.stringify(b.content));
+      });
+      const single = changed.length === 1 ? changed[0] : undefined;
+      const old = single && baseline.get(single.id);
+      const res = single && old?.version && old.parentId === single.parentId && old.position === single.position &&
+        baseline.size === payload.blocks.length && payload.title === savedTitle
+        ? await pagesApi.editBlock(single, old.version)
+        : await pagesApi.update(pageId, payload);
+      if (session !== generation) return;
+      const meta = 'page' in res ? res.page : res;
+      const saved = res.blocks ?? payload.blocks;
       const cur = get();
       if (!cur.page || cur.page.id !== pageId) return;
       const stillDirty = cur.revision !== revAtStart;
+      const concurrent = meta.version !== payload.version + 1;
+      // ไม่รับ version ใหม่แทนบล็อกอื่นถ้าพิมพ์ต่อและมีคนแก้พร้อมกัน
+      if (concurrent && stillDirty) {
+        set({ conflict: { ...meta, blocks: saved, message: 'เอกสารมีการแก้ไขพร้อมกัน กรุณาตรวจสอบก่อนบันทึก' }, saveState: 'idle' });
+        return;
+      }
+      if (concurrent) resetHistory();
+      // บันทึกข้อความทั่วไปแล้วคง reference ของบล็อกอื่นไว้
+      const refreshNodes = concurrent || changed.some(b => b.type === 'post' && !b.content.createdAt);
+      remember(meta.title, saved);
       set({
+        nodes: refreshNodes && !stillDirty ? buildTree(saved) : cur.nodes,
         page: {
           ...cur.page,
-          version: res.page.version,
-          title: res.page.title,
-          updatedAt: res.page.updatedAt,
+          version: meta.version,
+          title: stillDirty ? cur.page.title : meta.title,
+          updatedAt: meta.updatedAt,
         },
         dirty: stillDirty,
         saveState: stillDirty ? 'saving' : 'saved',
       });
     } catch (error) {
+      if (session !== generation) return;
       const cur = get();
       if (!cur.page || cur.page.id !== pageId) return;
       const info = getApiError(error);
@@ -161,6 +197,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         // ไม่เขียนทับอัตโนมัติ: เก็บข้อมูลล่าสุดจาก server ไว้ให้ผู้ใช้เลือก
         set({
           conflict: {
+            block: cur.revision === revAtStart ? info.data.block as Block | undefined : undefined,
             message: info.message,
             version: Number(info.data.version),
             title: String(info.data.title ?? ''),
@@ -173,7 +210,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         set({ saveState: 'error', saveError: info.message });
       }
     } finally {
-      saving = false;
+      if (session === generation) saving = false;
     }
 
     // มีการแก้ไขใหม่ระหว่างส่งข้อมูล ให้บันทึกรอบถัดไป
@@ -204,6 +241,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
     focusBlockId: null,
 
     load: async (pageId) => {
+      const session = ++generation;
+      saving = false;
       clearTimer();
       resetHistory();
       set({
@@ -222,6 +261,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
       try {
         const data = await pagesApi.get(pageId);
+        if (session !== generation) return;
+        remember(data.page.title, data.blocks);
         set({
           page: data.page,
           shares: data.shares ?? [],
@@ -229,6 +270,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           loading: false,
         });
       } catch (error) {
+        if (session !== generation) return;
         const info = getApiError(error);
         set({
           loading: false,
@@ -241,6 +283,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
 
     reset: () => {
+      generation++;
       clearTimer();
       resetHistory();
       set({
@@ -304,15 +347,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setBlockType: (id, type) => {
       const nodes = get().nodes;
       const node = findNode(nodes, id);
-      if (!node || node.type === type) return;
+      if (!node || node.type === type || (node.type === 'toggle' && node.children.length)) return;
       const old = node.content;
       const next: BlockContent = { ...defaultContent(type) };
       if (type === 'image') {
         next.url = old.url ?? '';
         next.caption = old.caption ?? '';
-      } else if (type === 'code') {
-        next.text = old.text ?? '';
-        next.language = old.language ?? '';
       } else if (type === 'checklist') {
         next.text = old.text ?? '';
         next.checked = old.checked ?? false;
@@ -340,18 +380,28 @@ export const useEditorStore = create<EditorState>((set, get) => {
       get().markChanged();
     },
 
-    moveBefore: (activeId, overId) => {
-      const next = moveBlockBefore(get().nodes, activeId, overId);
-      if (next === get().nodes) return;
+    move: (activeId, target, placement) => {
+      const next = moveBlock(get().nodes, activeId, target, placement);
+      if (next === get().nodes) return false;
       recordHistory(get().nodes);
       set({ nodes: next });
+      get().markChanged();
+      return true;
+    },
+
+    addChild: (parentId, type) => {
+      const parent = findNode(get().nodes, parentId);
+      if (parent?.type !== 'toggle') return;
+      const node = createBlock(type);
+      const next = insertNodeAt(get().nodes, parentId, parent.children.length, node);
+      if (!validDepth(flattenTree(next))) return;
+      recordHistory(get().nodes);
+      set({ nodes: next, focusBlockId: node.id });
       get().markChanged();
     },
 
     deleteBlock: (id) => {
       const nodes = get().nodes;
-      // ห้ามลบ Block สุดท้ายของหน้า
-      if (flattenTree(nodes).length <= 1) return;
       const loc = locateNode(nodes, id);
       if (!loc) return;
       const { nodes: next, removed } = removeNode(nodes, id);
@@ -365,7 +415,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const { nodes, deleted } = get();
       if (!deleted) return;
       recordHistory(nodes);
-      const next = insertNodeAt(nodes, deleted.parentId, deleted.index, deleted.node);
+      const parent = deleted.parentId && findNode(nodes, deleted.parentId);
+      const restored = insertNodeAt(nodes, deleted.parentId, deleted.index, deleted.node);
+      const next = (deleted.parentId && (!parent || parent.type !== 'toggle')) || !validDepth(flattenTree(restored))
+        ? insertAfter(nodes, null, deleted.node) : restored;
       set({ nodes: next, deleted: null });
       get().markChanged();
     },
@@ -412,6 +465,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       resetHistory();
       try {
         const data = await pagesApi.get(page.id);
+        remember(data.page.title, data.blocks);
         set({
           page: data.page,
           shares: data.shares ?? get().shares,
@@ -427,16 +481,25 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
     },
 
-    // ผู้ใช้ยืนยันให้บันทึกของเราทับเวอร์ชันล่าสุด (ต้องดึง version ล่าสุดก่อน)
+    // หากชนกันเพียงบล็อกเดียว ให้คงบล็อกอื่นจากเซิร์ฟเวอร์ไว้
     resolveConflictOverwrite: async () => {
       const page = get().page;
       if (!page) return;
       clearTimer();
       resetHistory();
       try {
-        const latest = await pagesApi.get(page.id);
+        const latest = get().conflict;
+        if (!latest) return;
+        // ใช้เฉพาะเวอร์ชันที่ผู้ใช้เห็น ถ้ามีใครแก้อีกจะได้ 409 อีกครั้ง
+        const local = latest.block && findNode(get().nodes, latest.block.id);
+        const mergeBlock = latest.block && local && (!local.children.length || local.type === 'toggle');
+        if (mergeBlock) remember(latest.title, latest.blocks);
+        else baseline.clear();
         set({
-          page: { ...page, version: latest.page.version },
+          nodes: mergeBlock
+            ? updateBlockInTree(buildTree(latest.blocks), local.id, { type: local.type, content: local.content })
+            : get().nodes,
+          page: { ...page, title: mergeBlock ? latest.title : page.title, version: latest.version },
           conflict: null,
           dirty: true,
           saveState: 'idle',
@@ -452,7 +515,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const page = get().page;
       if (!page) return;
       const res = await pagesApi.update(page.id, { published });
-      set({ page: { ...page, published: res.page.published, updatedAt: res.page.updatedAt } });
+      if (get().page?.id !== page.id) return;
+      set({ page: { ...get().page!, published: res.page.published, updatedAt: res.page.updatedAt } });
     },
 
     updateMeta: (patch) => {

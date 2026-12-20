@@ -1,21 +1,40 @@
-import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useMemo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, ImagePlus, Loader2, Plus } from 'lucide-react';
+import { useDroppable } from '@dnd-kit/core';
+import { MAX_DEPTH } from '../utils/depth';
+import { ChevronRight, GripVertical, ImagePlus, Loader2, Plus } from 'lucide-react';
 import { getApiError, uploadsApi } from '../services/api';
 import { useEditorStore } from '../stores/editorStore';
 import type { BlockNode } from '../types';
 import { flattenTree } from '../utils/blockTree';
-import BlockMenu from './BlockMenu';
-import BlockView from './BlockView';
+import BlockMenu, { BlockPicker } from './BlockMenu';
+import BlockView, { Post } from './BlockView';
 
 /** รายการ Block พี่น้องในกลุ่มเดียวกัน รองรับลากเรียงลำดับ */
-export function BlockList({ nodes, hasParent = false }: { nodes: BlockNode[]; hasParent?: boolean }) {
+export function DropArea({ parentId }: { parentId?: string }) {
+  const { setNodeRef, isOver, active } = useDroppable({
+    id: parentId ? `inside:${parentId}` : 'root:end',
+    data: { parentId, placement: parentId ? 'inside' : 'root' },
+  });
+
   return (
-    <SortableContext items={nodes.map((node) => node.id)} strategy={verticalListSortingStrategy}>
+    <div ref={setNodeRef} hidden={!active} className={`my-2 rounded-lg border border-dashed p-3 text-center text-sm
+      ${isOver ? 'border-accent-500 bg-accent-100 text-accent-800' : 'border-accent-200 text-accent-600'}`}>
+      {parentId ? 'วางในหัวข้อนี้' : 'วางท้ายเอกสาร'}
+    </div>
+  );
+}
+
+export function BlockList({ nodes, depth = 1 }: { nodes: BlockNode[]; depth?: number }) {
+  // คงรายการ id เดิมระหว่างพิมพ์ เพื่อไม่ให้ทุกแถวรับ context ใหม่
+  const order = JSON.stringify(nodes.map(node => node.id));
+  const ids = useMemo<string[]>(() => JSON.parse(order), [order]);
+  return (
+    <SortableContext items={ids} strategy={verticalListSortingStrategy}>
       <div className="space-y-1">
         {nodes.map((node, index) => (
-          <BlockItem key={node.id} node={node} index={index} hasParent={hasParent} />
+          <BlockItem key={node.id} node={node} depth={depth} canIndent={depth < MAX_DEPTH && nodes[index - 1]?.type === 'toggle'} />
         ))}
       </div>
     </SortableContext>
@@ -41,9 +60,25 @@ function AutoTextarea({ value, onChange, placeholder, className, inputRef, onKey
 
   useEffect(() => {
     const el = innerRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
+    if (!el || window.CSS.supports('field-sizing', 'content')) return;
+    // ปรับความสูงอีกครั้งเมื่อหมุนจอหรือฟอนต์ไทยโหลดเสร็จ
+    const fit = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === el.clientWidth) return;
+      width = el.clientWidth;
+      fit();
+    });
+    observer.observe(el);
+    document.fonts.addEventListener('loadingdone', fit);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener('loadingdone', fit);
+    };
   }, [value]);
 
   return (
@@ -54,7 +89,7 @@ function AutoTextarea({ value, onChange, placeholder, className, inputRef, onKey
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={onKeyDown}
       placeholder={placeholder}
-      className={`block w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-ink-300 ${
+      className={`block w-full resize-none [field-sizing:content] overflow-hidden bg-transparent outline-none placeholder:text-ink-400 ${
         className ?? ''
       }`}
     />
@@ -64,6 +99,7 @@ function AutoTextarea({ value, onChange, placeholder, className, inputRef, onKey
 /** ตัวแก้ไข Block รูปภาพ: วาง URL หรืออัปโหลดไฟล์ (ไม่เกิน 2 MB) */
 function ImageBlockEditor({ node }: { node: BlockNode }) {
   const setBlockContent = useEditorStore((state) => state.setBlockContent);
+  const [progress, setProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,6 +116,7 @@ function ImageBlockEditor({ node }: { node: BlockNode }) {
       setError('รูปต้องมีขนาดไม่เกิน 2 MB');
       return;
     }
+    setProgress(0);
     setUploading(true);
     setError(null);
     try {
@@ -89,7 +126,7 @@ function ImageBlockEditor({ node }: { node: BlockNode }) {
         reader.onerror = () => reject(reader.error);
         reader.readAsDataURL(file);
       });
-      const uploaded = await uploadsApi.upload(dataUrl);
+      const uploaded = await uploadsApi.upload(dataUrl, setProgress);
       setBlockContent(node.id, { ...node.content, url: uploaded });
     } catch (err) {
       setError(getApiError(err).message);
@@ -114,11 +151,11 @@ function ImageBlockEditor({ node }: { node: BlockNode }) {
           value={url.startsWith('data:') ? '' : url}
           onChange={(event) => setBlockContent(node.id, { ...node.content, url: event.target.value })}
           placeholder="วาง URL รูปภาพ"
-          className="input min-w-0 flex-1 !py-1.5 text-sm"
+          className="input input-sm min-w-0 flex-1"
         />
-        <label className="btn-secondary cursor-pointer !py-1.5">
+        <label className="btn-secondary btn-sm cursor-pointer">
           {uploading ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />}
-          {uploading ? 'กำลังอัปโหลด...' : 'อัปโหลดรูป'}
+          {uploading ? `กำลังอัปโหลด ${progress}%` : 'อัปโหลดรูป'}
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp,image/gif"
@@ -136,7 +173,7 @@ function ImageBlockEditor({ node }: { node: BlockNode }) {
         value={caption}
         onChange={(event) => setBlockContent(node.id, { ...node.content, caption: event.target.value })}
         placeholder="คำบรรยายรูป (ไม่บังคับ)"
-        className="input !py-1.5 text-sm"
+        className="input input-sm"
       />
     </div>
   );
@@ -144,11 +181,11 @@ function ImageBlockEditor({ node }: { node: BlockNode }) {
 
 interface BlockItemProps {
   node: BlockNode;
-  index: number;
-  hasParent: boolean;
+  depth: number;
+  canIndent: boolean;
 }
 
-const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemProps) {
+const BlockItem = memo(function BlockItem({ node, depth, canIndent }: BlockItemProps) {
   const readOnly = useEditorStore((state) => state.page?.role === 'viewer');
   const addBlock = useEditorStore((state) => state.addBlock);
   const setBlockContent = useEditorStore((state) => state.setBlockContent);
@@ -157,14 +194,17 @@ const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemP
   const indent = useEditorStore((state) => state.indent);
   const outdent = useEditorStore((state) => state.outdent);
   const focused = useEditorStore((state) => state.focusBlockId === node.id);
-  const canIndent = index > 0;
-  const canOutdent = hasParent;
+  const [picker, setPicker] = useState<'add' | 'change' | 'child' | null>(null);
+  const [expanded, setExpanded] = useState(true);
+  const toggle = node.type === 'toggle';
+  const canOutdent = depth > 1;
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: node.id,
     disabled: readOnly,
   });
-  const style = { transform: CSS.Transform.toString(transform), transition };
+  // อย่าเลื่อน Toggle ที่เป็นเป้าวางตามการเรียงชั่วคราวของ sortable
+  const style = isDragging ? { transform: CSS.Transform.toString(transform), transition } : undefined;
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
@@ -192,6 +232,12 @@ const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemP
   };
 
   const onTextKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === '/' && !node.children.length && !text && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      setPicker('change');
+      return;
+    }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       addBlock(node.id, node.type === 'checklist' ? 'checklist' : 'paragraph');
@@ -234,12 +280,26 @@ const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemP
 
   let content: React.ReactNode = null;
   switch (node.type) {
+    case 'post':
+      content = <Post node={node}><AutoTextarea {...textProps} placeholder="เขียนโพสต์…" className="leading-7" /></Post>;
+      break;
+    case 'toggle':
+      content = (
+        <div className="flex items-start gap-1 rounded-lg bg-paper p-1">
+          <button type="button" aria-label={expanded ? 'พับหัวข้อ' : 'กางหัวข้อ'} aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)} className="icon-btn size-8 text-accent-600">
+            <ChevronRight size={18} className={expanded ? 'rotate-90' : ''} />
+          </button>
+          <AutoTextarea {...textProps} placeholder="หัวข้อย่อย" className="min-w-0 py-1 font-semibold" />
+        </div>
+      );
+      break;
     case 'heading1':
       content = (
         <AutoTextarea
           {...textProps}
           placeholder="หัวข้อ 1"
-          className="py-0.5 text-3xl font-bold leading-tight tracking-tight text-ink-900"
+          className="py-0.5 text-2xl sm:text-3xl font-bold leading-snug tracking-tight text-ink-900"
         />
       );
       break;
@@ -248,7 +308,7 @@ const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemP
         <AutoTextarea
           {...textProps}
           placeholder="หัวข้อ 2"
-          className="py-0.5 text-2xl font-bold leading-tight tracking-tight text-ink-900"
+          className="py-0.5 text-xl sm:text-2xl font-bold leading-snug tracking-tight text-ink-900"
         />
       );
       break;
@@ -257,15 +317,8 @@ const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemP
         <AutoTextarea
           {...textProps}
           placeholder="หัวข้อ 3"
-          className="py-0.5 text-xl font-semibold leading-snug text-ink-900"
+          className="py-0.5 text-lg sm:text-xl font-semibold leading-snug text-ink-900"
         />
-      );
-      break;
-    case 'quote':
-      content = (
-        <div className="border-l-2 border-accent-300 pl-4">
-          <AutoTextarea {...textProps} placeholder="ข้อความอ้างอิง" className="italic leading-7 text-ink-600" />
-        </div>
       );
       break;
     case 'checklist':
@@ -290,29 +343,6 @@ const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemP
         </div>
       );
       break;
-    case 'code':
-      content = (
-        <div className="overflow-hidden rounded-lg bg-ink-900">
-          <div className="border-b border-white/10 px-3 py-1.5">
-            <input
-              value={node.content.language ?? ''}
-              onChange={(event) =>
-                setBlockContent(node.id, { ...node.content, language: event.target.value })
-              }
-              placeholder="ภาษา เช่น js, ts"
-              className="w-36 bg-transparent font-mono text-[11px] text-ink-400 outline-none placeholder:text-ink-500"
-            />
-          </div>
-          <textarea
-            value={text}
-            onChange={(event) => changeText(event.target.value)}
-            rows={3}
-            placeholder="เขียนโค้ดที่นี่..."
-            className="block w-full resize-y bg-transparent px-3 py-3 font-mono text-[13px] leading-6 text-paper outline-none placeholder:text-ink-500"
-          />
-        </div>
-      );
-      break;
     case 'image':
       content = <ImageBlockEditor node={node} />;
       break;
@@ -320,7 +350,7 @@ const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemP
       content = (
         <AutoTextarea
           {...textProps}
-          placeholder="พิมพ์ข้อความ... (Enter ขึ้น Block ใหม่)"
+          placeholder="พิมพ์ข้อความ หรือกด / เพื่อเลือกบล็อก"
           className="text-[15px] leading-7 text-ink-800"
         />
       );
@@ -330,28 +360,28 @@ const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemP
     <div
       ref={setNodeRef}
       style={style}
-      className={`group relative rounded-lg px-1 transition-colors hover:bg-paper/70 ${
+      className={`relative rounded-lg px-1 transition-colors hover:bg-paper/70 ${
         isDragging ? 'z-10 opacity-80' : ''
       }`}
     >
-      <div className="flex items-start gap-1">
-        <div className="flex shrink-0 flex-col items-center gap-0.5 pt-1.5 md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+      <div className="group flex items-start gap-1 sm:-ml-6">
+        <div className="flex shrink-0 items-center pt-1 max-sm:flex-col md:pointer-fine:opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           <button
             type="button"
             {...attributes}
             {...listeners}
             title="ลากเพื่อเรียงลำดับ"
             aria-label="ลากเพื่อเรียงลำดับ Block"
-            className="cursor-grab touch-none rounded p-0.5 text-ink-300 transition-colors hover:bg-paper-deep hover:text-ink-600 active:cursor-grabbing"
+            className="icon-btn h-6 w-7 cursor-grab touch-none active:cursor-grabbing"
           >
             <GripVertical size={16} />
           </button>
           <button
             type="button"
-            onClick={() => addBlock(node.id)}
+            onClick={() => setPicker('add')}
             title="เพิ่ม Block ด้านล่าง"
             aria-label="เพิ่ม Block ด้านล่าง"
-            className="rounded p-0.5 text-ink-300 transition-colors hover:bg-paper-deep hover:text-ink-600"
+            className="icon-btn h-6 w-7"
           >
             <Plus size={16} />
           </button>
@@ -359,9 +389,10 @@ const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemP
 
         <div className="min-w-0 flex-1 py-0.5">{content}</div>
 
-        <div className="shrink-0 pt-1 md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+        <div className="shrink-0 pt-1 md:pointer-fine:opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           <BlockMenu
             type={node.type}
+            lockedType={toggle && !!node.children.length}
             canIndent={canIndent}
             canOutdent={canOutdent}
             onChangeType={(type) => setBlockType(node.id, type)}
@@ -372,11 +403,27 @@ const BlockItem = memo(function BlockItem({ node, index, hasParent }: BlockItemP
         </div>
       </div>
 
-      {node.children.length > 0 && (
-        <div className="ml-3 mt-1 border-l border-line pl-4">
-          <BlockList nodes={node.children} hasParent />
+      {picker && (
+        <BlockPicker onClose={() => setPicker(null)} onPick={(type) => {
+          if (picker === 'child') useEditorStore.getState().addChild(node.id, type);
+          else if (picker === 'add') addBlock(node.id, type);
+          else {
+            setBlockType(node.id, type);
+            if (type !== 'image') useEditorStore.getState().focusBlock(node.id);
+          }
+        }} />
+      )}
+      {((toggle && expanded) || (!toggle && node.children.length > 0)) && (
+        <div className="mt-1 border-l-2 border-accent-100 pl-1 sm:ml-10 sm:pl-4">
+          <BlockList nodes={node.children} depth={depth + 1} />
+          {toggle && depth < MAX_DEPTH && (
+            <button type="button" className="btn-ghost btn-sm ml-5 text-accent-600" onClick={() => setPicker('child')}>
+              <Plus size={14} /> เพิ่มบล็อกย่อย
+            </button>
+          )}
         </div>
       )}
+      {toggle && depth < MAX_DEPTH && <DropArea parentId={node.id} />}
     </div>
   );
 });

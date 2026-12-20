@@ -59,6 +59,10 @@ export const authApi = {
 };
 
 export const pagesApi = {
+  editBlock: async (block: Block, version: number) =>
+    (await api.patch<{ blocks: Block[]; version: number; title: string; updatedAt: string }>(
+      `/blocks/${encodeURIComponent(block.id)}`, { type: block.type, content: block.content, version },
+    )).data,
   list: async (params: { search?: string; limit?: number; skip?: number }): Promise<PageListResponse> =>
     (await api.get<PageListResponse>('/pages', { params })).data,
   create: async (title: string): Promise<PageMeta> =>
@@ -91,6 +95,10 @@ export const publicApi = {
 };
 
 export const uploadsApi = {
-  upload: async (dataUrl: string): Promise<string> =>
-    (await api.post<{ url: string }>('/uploads', { dataUrl })).data.url,
+  upload: async (dataUrl: string, onProgress: (percent: number) => void): Promise<string> =>
+    (await api.post<{ url: string }>('/uploads', { dataUrl }, {
+      onUploadProgress: ({ loaded, total }) => {
+        if (total) onProgress(Math.round((loaded / total) * 100));
+      },
+    })).data.url,
 };

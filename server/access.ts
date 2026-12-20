@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { query } from './db';
+import { query, pool } from './db';
 
 export type PageRole = 'owner' | 'editor' | 'viewer';
 
@@ -16,6 +16,7 @@ export interface PageRow {
 }
 
 export interface BlockRow {
+  version: number;
   id: string;
   page_id: number;
   parent_id: string | null;
@@ -73,13 +74,15 @@ export async function requirePage(
   return { page, role };
 }
 
-export async function loadBlocks(pageId: number) {
-  const result = await query<BlockRow>('SELECT * FROM blocks WHERE page_id = $1 ORDER BY position ASC', [pageId]);
+export async function loadBlocks(pageId: number, db: import('./db').Queryable = pool) {
+  const result = await db.query<BlockRow>('SELECT * FROM blocks WHERE page_id = $1 ORDER BY position ASC', [pageId]);
   return result.rows
     .map((row) => ({
       id: row.id,
+      version: row.version,
       parentId: row.parent_id,
-      type: row.type,
+      // แสดงข้อความจากเอกสารรุ่นเดิมโดยไม่ลบเนื้อหา
+      type: ['quote', 'code'].includes(row.type) ? 'paragraph' : row.type,
       content: safeParse(row.content),
       position: row.position,
     }))

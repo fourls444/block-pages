@@ -3,6 +3,11 @@ import pg from 'pg';
 
 const { Pool } = pg;
 
+if (process.env.NODE_ENV !== 'production' && !process.env.DATABASE_URL) {
+  try { process.loadEnvFile(); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
   throw new Error('ไม่พบ DATABASE_URL กรุณาตั้งค่าเป็น connection string ของ PostgreSQL');
@@ -61,12 +66,12 @@ export function verifyPassword(password: string, stored: string): boolean {
 /** ตรวจ type ของ block ที่รับได้ */
 export const BLOCK_TYPES = new Set([
   'paragraph',
+  'post',
+  'toggle',
   'heading1',
   'heading2',
   'heading3',
   'checklist',
-  'quote',
-  'code',
   'image',
 ]);
 
@@ -131,6 +136,7 @@ async function createSchema() {
       created_at TEXT NOT NULL
     );
   `);
+  await pool.query('ALTER TABLE blocks ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1');
   // ชื่อผู้ใช้และอีเมลไม่สนตัวพิมพ์เล็ก/ใหญ่
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (lower(username));');
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email));');
@@ -154,9 +160,9 @@ async function seed() {
     const insertUser =
       'INSERT INTO users (username, email, password_hash, role, status, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id';
 
-    await client.query(insertUser, ['admin', 'admin@metro.test', hashPassword('admin1234'), 'super_admin', 'active', now]);
-    await client.query(insertUser, ['user', 'user@metro.test', hashPassword('user1234'), 'general_user', 'active', now]);
-    await client.query(insertUser, ['username', 'username@metro.test', hashPassword('user0000'), 'general_user', 'active', now]);
+    await client.query(insertUser, ['admin', 'admin@example.com', hashPassword('admin1234'), 'super_admin', 'active', now]);
+    await client.query(insertUser, ['user', 'user@example.com', hashPassword('user1234'), 'general_user', 'active', now]);
+    await client.query(insertUser, ['username', 'username@example.com', hashPassword('user0000'), 'general_user', 'active', now]);
 
     const admin = await client.query<{ id: number }>("SELECT id FROM users WHERE username = 'admin'");
 
@@ -177,8 +183,8 @@ async function seed() {
         content: { text: 'สร้างหน้าและแก้ไข Block หลายประเภท', checked: true },
       },
       {
-        type: 'checklist',
-        content: { text: 'ลากเรียงลำดับ Block และซ้อน Block ย่อยได้', checked: true },
+        type: 'toggle',
+        content: { text: 'ลากเรียงลำดับ Block และซ้อน Block ย่อยได้' },
         children: [
           { type: 'paragraph', content: { text: 'Block ย่อยอยู่ภายใต้ Block แม่ และเลื่อนลำดับได้อิสระ' } },
         ],
@@ -187,9 +193,9 @@ async function seed() {
         type: 'checklist',
         content: { text: 'แชร์หน้าให้ Editor หรือ Viewer', checked: false },
       },
-      { type: 'quote', content: { text: 'การแก้ไขบันทึกอัตโนมัติหลังหยุดพิมพ์ 600 มิลลิวินาที และแจ้งเตือนเมื่อพบการแก้ไขทับซ้อน (409 Conflict)' } },
+      { type: 'paragraph', content: { text: 'ระบบบันทึกเมื่อหยุดพิมพ์ และแจ้งเตือนเมื่อมีคนแก้ไขพร้อมกัน' } },
       { type: 'heading2', content: { text: 'ลองแก้ไขดู' } },
-      { type: 'paragraph', content: { text: 'เข้าสู่ระบบด้วยบัญชี admin แล้วเปิดหน้านี้ใน Dashboard เพื่อเริ่มแก้ไขหรือเผยแพร่' } },
+      { type: 'paragraph', content: { text: 'เปิดเอกสารจากพื้นที่ทำงานเพื่อเริ่มแก้ไขหรือเผยแพร่' } },
     ];
 
     let rootPos = 0;

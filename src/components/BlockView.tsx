@@ -1,6 +1,19 @@
 import type { ReactNode } from 'react';
 import { Check } from 'lucide-react';
+import { formatDateTime } from '../utils/format';
 import type { BlockNode } from '../types';
+
+export function Post({ node, children }: { node: BlockNode; children: ReactNode }) {
+  return (
+    <article className="rounded-xl border border-accent-100 bg-accent-50/50 p-4 wrap-anywhere">
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-500">
+        <span className="font-semibold text-accent-700">{node.content.author || 'โพสต์ใหม่'}</span>
+        <time dateTime={node.content.createdAt}>{formatDateTime(node.content.createdAt)}</time>
+      </div>
+      {children}
+    </article>
+  );
+}
 
 /** แสดง Block แบบอ่านอย่างเดียว ใช้ทั้งหน้า Public และโหมด Viewer */
 export default function BlockView({ nodes }: { nodes: BlockNode[] }) {
@@ -18,6 +31,16 @@ function BlockViewItem({ node }: { node: BlockNode }) {
   let body: ReactNode = null;
 
   switch (node.type) {
+    case 'toggle':
+      return (
+        <details className="wrap-anywhere">
+          <summary className="cursor-pointer font-semibold marker:text-accent-600">{text || 'หัวข้อย่อย'}</summary>
+          <div className="mt-2 border-l border-accent-100 pl-4"><BlockView nodes={node.children} /></div>
+        </details>
+      );
+    case 'post':
+      body = <Post node={node}><p className="whitespace-pre-wrap">{text}</p></Post>;
+      break;
     case 'heading1':
       body = text ? (
         <h1 className="mt-4 text-[28px] font-semibold leading-tight tracking-tight text-ink-900">{text}</h1>
@@ -48,20 +71,6 @@ function BlockViewItem({ node }: { node: BlockNode }) {
           </span>
         </div>
       );
-      break;
-    case 'quote':
-      body = text ? (
-        <blockquote className="border-l-2 border-accent-300 pl-4 italic leading-7 text-ink-600">
-          {text}
-        </blockquote>
-      ) : null;
-      break;
-    case 'code':
-      body = text ? (
-        <pre className="overflow-x-auto rounded-lg bg-ink-900 p-4 font-mono text-[13px] leading-6 text-paper">
-          <code>{text}</code>
-        </pre>
-      ) : null;
       break;
     case 'image':
       body = node.content.url ? (

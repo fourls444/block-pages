@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
+import { validDepth } from '../src/utils/depth';
+import { loadBlocks } from './access';
 import type { PoolClient } from 'pg';
 import { BLOCK_TYPES, pool } from './db';
 
@@ -14,12 +17,12 @@ export function sanitizeContent(type: string, raw: unknown): Record<string, unkn
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const str = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '');
   switch (type) {
+    case 'paragraph':
+      return { text: str(src.text, 50000) };
     case 'checklist':
       return { text: str(src.text, 20000), checked: src.checked === true };
     case 'image':
       return { url: str(src.url, 4000), caption: str(src.caption, 300) };
-    case 'code':
-      return { text: str(src.text, 50000), language: str(src.language, 30) };
     default:
       return { text: str(src.text, 20000) };
   }
@@ -56,15 +59,8 @@ export function normalizeBlockList(
     }
   }
 
-  // ตรวจว่าการอ้าง parent ไม่วนกลับมาที่ตัวเอง
-  for (const block of seen.values()) {
-    const visited = new Set<string>([block.id]);
-    let cursor = block.parentId;
-    while (cursor !== null) {
-      if (visited.has(cursor)) return { ok: false, error: 'โครงสร้าง Block มีการอ้างอิงวนซ้ำ' };
-      visited.add(cursor);
-      cursor = seen.get(cursor)?.parentId ?? null;
-    }
+  if (!validDepth([...seen.values()])) {
+    return { ok: false, error: 'ห้ามย้ายบล็อกเข้าหาลูกของตัวเองหรือซ้อนเกิน 3 ชั้น' };
   }
 
   const counters = new Map<string, number>();
@@ -78,24 +74,48 @@ export function normalizeBlockList(
   return { ok: true, blocks };
 }
 
-export async function saveBlocks(client: PoolClient, pageId: number, blocks: NormalizedBlock[], now: string) {
-  await client.query('DELETE FROM blocks WHERE page_id = $1', [pageId]);
-  if (blocks.length === 0) return;
-
-  // ส่งทั้งหมดในคำสั่งเดียว: id, parent_id, type, content, position
-  const ids = blocks.map((block) => block.id);
-  const parentIds = blocks.map((block) => block.parentId);
-  const types = blocks.map((block) => block.type);
-  const contents = blocks.map((block) => JSON.stringify(block.content));
-  const positions = blocks.map((block) => block.position);
-
-  await client.query(
-    `INSERT INTO blocks (id, page_id, parent_id, type, content, position, updated_at)
-     SELECT * FROM unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::text[], $6::int[])
-       AS t(id, page_id, parent_id, type, content, position),
-       (SELECT $7::text) AS updated_at`,
-    [ids, ids.map(() => pageId), parentIds, types, contents, positions, now],
-  );
+// ทุกเส้นทางเขียนข้อมูลต้องล็อกแถว pages ก่อนเรียกฟังก์ชันนี้
+export async function saveBlocks(client: PoolClient, pageId: number, blocks: NormalizedBlock[],
+  now: string, author: string, nextVersion: number) {
+  const old = new Map((await loadBlocks(pageId, client)).map(b => [b.id, b]));
+  const added = blocks.filter(b => !old.has(b.id)).map(b => b.id);
+  if (added.length) {
+    const duplicates = await client.query('SELECT 1 FROM blocks WHERE id = ANY($1::text[]) LIMIT 1', [added]);
+    if (duplicates.rowCount) return false;
+  }
+  const parents = new Map(blocks.map(b => [b.id, b.type]));
+  const rows = blocks.map(b => {
+    const prev = old.get(b.id);
+    // รองรับเอกสารเก่าที่มีลูกอยู่แล้ว แต่เพิ่มลูกใหม่ได้เฉพาะใน Toggle
+    if (b.parentId && parents.get(b.parentId) !== 'toggle' &&
+        (prev?.parentId !== b.parentId || old.get(b.parentId)?.type === 'toggle')) {
+      return null;
+    }
+    if (b.type === 'post') {
+      const post = prev?.type === 'post' ? prev.content : {};
+      b.content.author = post.author ?? author;
+      b.content.createdAt = post.createdAt ?? now;
+    }
+    const changed = !prev || prev.type !== b.type || prev.parentId !== b.parentId ||
+      prev.position !== b.position || !isDeepStrictEqual(prev.content, b.content);
+    return { ...b, version: changed ? nextVersion : prev.version, changed };
+  });
+  if (rows.includes(null)) return false;
+  await client.query('DELETE FROM blocks WHERE page_id=$1 AND NOT (id = ANY($2::text[]))',
+    [pageId, blocks.map(b => b.id)]);
+  const changes = rows.filter(row => row?.changed);
+  if (changes.length) {
+    await client.query(
+      `INSERT INTO blocks (id,page_id,parent_id,type,content,position,version,updated_at)
+       SELECT id,$1,"parentId",type,content,position,version,$2
+       FROM jsonb_to_recordset($3::jsonb) AS r(id text,"parentId" text,type text,content text,position int,version int)
+       ON CONFLICT (id) DO UPDATE SET parent_id=EXCLUDED.parent_id,type=EXCLUDED.type,
+         content=EXCLUDED.content,position=EXCLUDED.position,version=EXCLUDED.version,updated_at=EXCLUDED.updated_at
+       WHERE blocks.page_id=EXCLUDED.page_id`,
+      [pageId, now, JSON.stringify(changes)],
+    );
+  }
+  return true;
 }
 
 export async function touchPage(

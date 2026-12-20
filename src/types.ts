@@ -13,24 +13,26 @@ export interface User {
 export type PageRole = 'owner' | 'editor' | 'viewer';
 
 export type BlockType =
+  | 'post'
+  | 'toggle'
   | 'paragraph'
   | 'heading1'
   | 'heading2'
   | 'heading3'
   | 'checklist'
-  | 'quote'
-  | 'code'
   | 'image';
 
 export interface BlockContent {
+  author?: string;
+  createdAt?: string;
   text?: string;
   checked?: boolean;
-  language?: string;
   url?: string;
   caption?: string;
 }
 
 export interface Block {
+  version?: number;
   id: string;
   parentId: string | null;
   type: BlockType;

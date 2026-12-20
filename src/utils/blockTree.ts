@@ -1,3 +1,4 @@
+import { validDepth } from './depth';
 import type { Block, BlockContent, BlockNode, BlockType } from '../types';
 
 export const BLOCK_TYPE_OPTIONS: { value: BlockType; label: string }[] = [
@@ -5,9 +6,9 @@ export const BLOCK_TYPE_OPTIONS: { value: BlockType; label: string }[] = [
   { value: 'heading1', label: 'หัวข้อ 1' },
   { value: 'heading2', label: 'หัวข้อ 2' },
   { value: 'heading3', label: 'หัวข้อ 3' },
-  { value: 'checklist', label: 'Checklist' },
-  { value: 'quote', label: 'Quote' },
-  { value: 'code', label: 'Code' },
+  { value: 'post', label: 'โพสต์' },
+  { value: 'toggle', label: 'พับ / กาง' },
+  { value: 'checklist', label: 'เช็กลิสต์' },
   { value: 'image', label: 'รูปภาพ' },
 ];
 
@@ -24,8 +25,6 @@ export function defaultContent(type: BlockType): BlockContent {
       return { text: '', checked: false };
     case 'image':
       return { url: '', caption: '' };
-    case 'code':
-      return { text: '', language: '' };
     default:
       return { text: '' };
   }
@@ -180,11 +179,13 @@ export function indentBlock(nodes: BlockNode[], id: string): BlockNode[] {
   const loc = locateNode(nodes, id);
   if (!loc || loc.index === 0) return nodes;
   const prev = loc.siblings[loc.index - 1];
+  if (prev.type !== 'toggle') return nodes;
   const { nodes: without, removed } = removeNode(nodes, id);
   if (!removed) return nodes;
   const prevInTree = findNode(without, prev.id);
   const count = prevInTree ? prevInTree.children.length : 0;
-  return insertNodeAt(without, prev.id, count, removed);
+  const next = insertNodeAt(without, prev.id, count, removed);
+  return validDepth(flattenTree(next)) ? next : nodes;
 }
 
 /** ยก Block ออกไปเป็นพี่น้องต่อจาก Block แม่ */
@@ -198,17 +199,23 @@ export function outdentBlock(nodes: BlockNode[], id: string): BlockNode[] {
   return insertNodeAt(without, parentLoc.parentId, parentLoc.index + 1, removed);
 }
 
-/** ย้าย Block (พร้อมลูก) ไปวางก่อน Block เป้าหมาย ในกลุ่มพี่น้องของเป้าหมาย */
-export function moveBlockBefore(nodes: BlockNode[], activeId: string, overId: string): BlockNode[] {
-  if (activeId === overId) return nodes;
-  const activeNode = findNode(nodes, activeId);
-  const overLoc = locateNode(nodes, overId);
-  if (!activeNode || !overLoc) return nodes;
-  // ห้ามวาง Block ไว้ใน Block ลูกของตัวเอง
-  if (findNode(activeNode.children, overId)) return nodes;
-  const { nodes: without, removed } = removeNode(nodes, activeId);
+// ตรวจทั้งกิ่งก่อนย้าย จึงไม่ทำลูกหายเมื่อวางผิดตำแหน่ง
+export function moveBlock(nodes: BlockNode[], activeId: string, target: string,
+  placement: 'before' | 'after' | 'inside' | 'root') {
+  const { nodes: rest, removed } = removeNode(nodes, activeId);
   if (!removed) return nodes;
-  const overAfter = locateNode(without, overId);
-  if (!overAfter) return nodes;
-  return insertNodeAt(without, overAfter.parentId, overAfter.index, removed);
+  let next: BlockNode[];
+  if (placement === 'root') next = insertAfter(rest, null, removed);
+  else {
+    const loc = locateNode(rest, target);
+    if (!loc) return nodes;
+    if (placement === 'inside') {
+      const parent = loc.siblings[loc.index];
+      if (parent.type !== 'toggle') return nodes;
+      next = insertNodeAt(rest, target, parent.children.length, removed);
+    } else {
+      next = insertNodeAt(rest, loc.parentId, loc.index + Number(placement === 'after'), removed);
+    }
+  }
+  return validDepth(flattenTree(next)) ? next : nodes;
 }
